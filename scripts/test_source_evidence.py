@@ -182,6 +182,38 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertTrue(evidence.quote_in_document(quote, doc))
         self.assertFalse(evidence.quote_in_document(quote.replace("2018", "2019"), doc))
 
+    def test_inline_code_after_opening_parenthesis(self):
+        # 2026-12-01 news: "core (<code>scsi_cdl_enable()</code>)" was extracted with a space.
+        doc = "CVE-2026-98232 is a stack out-of-bounds bug in the Linux SCSI core (\nscsi_cdl_enable()\n). It is"
+        quote = "CVE-2026-98232 is a stack out-of-bounds bug in the Linux SCSI core (scsi_cdl_enable())."
+        self.assertTrue(evidence.quote_in_document(quote, doc))
+        self.assertFalse(evidence.quote_in_document(quote.replace("SCSI", "NVMe"), doc))
+
+    def test_utf8_page_without_charset_header(self):
+        body = "<p>Linux kernel · SCSI ’quoted’</p>".encode("utf-8")
+
+        class Response:
+            is_redirect = False
+            headers = {"Content-Type": "text/html"}
+            encoding = "ISO-8859-1"  # what requests assumes for text/* without a charset
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, size):
+                yield body
+
+        with mock.patch.object(evidence, "_public_url"), \
+                mock.patch.object(evidence.requests, "get", return_value=Response()):
+            text = evidence._article("https://example.com/")
+        self.assertIn("Linux kernel · SCSI ’quoted’", text)
+
     def test_elided_quote_after_sentence_end_blockquote_and_bare_link_brackets(self):
         # 2026-11-07 Radar: both excerpts were literal README text but failed to match.
         doc = ("> [!IMPORTANT]\n> Research prototype for reference only, not an official product. More.\n>\n"

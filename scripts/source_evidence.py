@@ -86,7 +86,11 @@ def _article(url: str) -> str:
                 data.extend(chunk)
                 if len(data) > 1_000_000:
                     raise ValueError("Source too large")
-            text = data.decode(response.encoding or "utf-8", errors="replace")
+            # Without a charset in Content-Type, requests assumes ISO-8859-1 for text/*: UTF-8
+            # pages then read "·" as "Â·" and "’" as "â€™", so curly-quoted excerpts never
+            # matched (2026-12-01 usb2shell.com).
+            encoding = response.encoding if "charset=" in content_type else "utf-8"
+            text = data.decode(encoding or "utf-8", errors="replace")
             if "text/html" in content_type:
                 parser = _ArticleText()
                 parser.feed(text)
@@ -286,6 +290,9 @@ def _normalize_text(text: str) -> str:
     # The same join splits a linked word from its hyphenated suffix: "<a>Elm</a>-inspired"
     # became "Elm -inspired" and a literal quote failed (2026-12-01 news, Roc 0.1.0).
     text = re.sub(r"(?<=\w) (?=-\w)", "", text)
+    # ...and an opening bracket from inline code after it: "core (<code>f()</code>)" became
+    # "core ( f())" (2026-12-01 usb2shell.com).
+    text = re.sub(r"(?<=[(\[]) ", "", text)
     return re.sub(r" (?=[.,;:!?)\]])", "", text)
 
 
