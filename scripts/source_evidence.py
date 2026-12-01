@@ -283,6 +283,9 @@ def _normalize_text(text: str) -> str:
     text = _MD_LINK.sub(r"\1", text).replace("*", "").replace("[", "").replace("]", "")
     text = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", text)
     text = " ".join(text.translate(_TYPOGRAPHY).replace("`", "").replace('"', "").split())
+    # The same join splits a linked word from its hyphenated suffix: "<a>Elm</a>-inspired"
+    # became "Elm -inspired" and a literal quote failed (2026-12-01 news, Roc 0.1.0).
+    text = re.sub(r"(?<=\w) (?=-\w)", "", text)
     return re.sub(r" (?=[.,;:!?)\]])", "", text)
 
 

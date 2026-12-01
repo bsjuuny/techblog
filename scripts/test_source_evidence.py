@@ -173,6 +173,15 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertTrue(evidence.quote_in_document("**Since v2.0 there is an Android version**", doc))
         self.assertFalse(evidence.quote_in_document("Since v2.0 there is an iOS version", doc))
 
+    def test_html_link_before_hyphenated_suffix(self):
+        # 2026-12-01 news: "<a>Elm</a>-inspired" was extracted as "Elm\n-inspired".
+        doc = ('I started designing the language in 2018 with a goal of making an Elm\n'
+               '-inspired experience for “the long tail of use cases.” Back then, Elm was focused')
+        quote = ('I started designing the language in 2018 with a goal of making an '
+                 'Elm-inspired experience for "the long tail of use cases."')
+        self.assertTrue(evidence.quote_in_document(quote, doc))
+        self.assertFalse(evidence.quote_in_document(quote.replace("2018", "2019"), doc))
+
     def test_elided_quote_after_sentence_end_blockquote_and_bare_link_brackets(self):
         # 2026-11-07 Radar: both excerpts were literal README text but failed to match.
         doc = ("> [!IMPORTANT]\n> Research prototype for reference only, not an official product. More.\n>\n"
