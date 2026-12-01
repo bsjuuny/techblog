@@ -189,6 +189,12 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertTrue(evidence.quote_in_document(quote, doc))
         self.assertFalse(evidence.quote_in_document(quote.replace("SCSI", "NVMe"), doc))
 
+    def test_superscript_quoted_with_caret(self):
+        # 2026-12-01 news: "2<sup>1000</sup>" was extracted as "2\n1000".
+        doc = "To give a sense of scale, even (say) 2\n1000\nquantum operations would be far below its cost"
+        self.assertTrue(evidence.quote_in_document("even (say) 2^1000 quantum operations would be far below", doc))
+        self.assertFalse(evidence.quote_in_document("even (say) 2^100 quantum operations would be far below", doc))
+
     def test_utf8_page_without_charset_header(self):
         body = "<p>Linux kernel · SCSI ’quoted’</p>".encode("utf-8")
 

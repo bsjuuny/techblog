@@ -293,6 +293,8 @@ def _normalize_text(text: str) -> str:
     # ...and an opening bracket from inline code after it: "core (<code>f()</code>)" became
     # "core ( f())" (2026-12-01 usb2shell.com).
     text = re.sub(r"(?<=[(\[]) ", "", text)
+    # Superscripts come out as "2 1000" ("2<sup>1000</sup>") and are quoted as "2^1000".
+    text = re.sub(r"(?<=\w) ?\^ ?(?=\w)", " ", text)
     return re.sub(r" (?=[.,;:!?)\]])", "", text)
 
 
