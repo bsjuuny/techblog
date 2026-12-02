@@ -683,6 +683,65 @@ class ReviseStepTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(revise.call_args.args[1], [{"claim": "", "reason": "지어낸 수치"}])
 
+    def test_audit_citation_failures_are_reaudited_without_rewriting(self) -> None:
+        # 2026-12-02: the auditor judged the sentence supported but its own quote was not verbatim;
+        # rewriting then deleted true figures. Re-audit the same draft instead.
+        problems = [{"claim": "원래 본문", "reason": "원문에 없는 발췌", "audit_format": "원문에 없는 발췌"}]
+        failed = {**self.PASS, "팩트": False, "_reason": "원문 근거 감사 실패", "_problems": problems,
+                  "_checklist": dict(self.PASS)}
+        facts = mock.Mock(side_effect=[failed, self.PASS])
+        revise = mock.Mock()
+        with mock.patch.multiple(daily, generate_draft_news=lambda _s: self.draft("원래 본문"),
+                                 fact_check_agent=facts, revise_draft=revise,
+                                 quality_check_agent=lambda _d, _c: self.QUALITY, MAX_ATTEMPTS=1):
+            result = daily._generate_valid_draft("news", [], [])
+        revise.assert_not_called()
+        self.assertIn("원래 본문", result["body"])
+        # The re-audit reuses the checklist and must re-cover the flagged sentence.
+        self.assertEqual(facts.call_args.kwargs, {"checklist": self.PASS, "required_claims": ["원래 본문"]})
+
+    def test_reaudit_reuses_checklist_and_names_required_claims(self) -> None:
+        draft = self.draft("원래 본문")
+        audit = json.dumps({"all_claims_supported": False, "claims": []})
+        with mock.patch.object(daily, "_claude", return_value=audit) as claude:
+            result = daily.fact_check_agent(draft, [], checklist=dict(self.PASS), required_claims=["원래 본문"])
+        self.assertEqual(claude.call_count, 1)  # audit only, no checklist call
+        self.assertIn("- 원래 본문", claude.call_args.args[0])
+        self.assertFalse(result["팩트"])
+
+    def test_format_only_problem_without_claim_text_is_not_reaudited(self) -> None:
+        problems = [{"claim": "", "reason": "필드 누락", "audit_format": "필드 누락"}]
+        failed = {**self.PASS, "팩트": False, "_reason": "원문 근거 감사 실패", "_problems": problems,
+                  "_checklist": dict(self.PASS)}
+        result, revise = self.run_attempts([failed])
+        self.assertIsNone(result)
+        revise.assert_not_called()
+
+    def test_only_content_problems_are_sent_to_revision(self) -> None:
+        problems = [{"claim": "a", "reason": "원문에 없는 발췌", "audit_format": "원문에 없는 발췌"},
+                    {"claim": "원래 본문", "reason": "원문과 다름"}]
+        failed = {**self.PASS, "팩트": False, "_reason": "원문 근거 감사 실패", "_problems": problems}
+        facts = mock.Mock(side_effect=[failed, self.PASS])
+        revise = mock.Mock(return_value=self.draft("고친 본문"))
+        with mock.patch.multiple(daily, generate_draft_news=lambda _s: self.draft("원래 본문"),
+                                 fact_check_agent=facts, revise_draft=revise,
+                                 quality_check_agent=lambda _d, _c: self.QUALITY, MAX_ATTEMPTS=1):
+            daily._generate_valid_draft("news", [], [])
+        self.assertEqual(revise.call_args.args[1], [{"claim": "원래 본문", "reason": "원문과 다름"}])
+        # The format-only sentence must still be re-covered by the audit of the revised draft (Codex review).
+        self.assertEqual(facts.call_args.kwargs, {"required_claims": ["a"]})
+
+    def test_claim_invented_by_auditor_is_not_required_in_reaudit(self) -> None:
+        problems = [{"claim": "초안에 없는 문장", "reason": "초안에 없는 주장", "audit_format": "초안에 없는 주장"}]
+        failed = {**self.PASS, "팩트": False, "_reason": "원문 근거 감사 실패", "_problems": problems,
+                  "_checklist": dict(self.PASS)}
+        facts = mock.Mock(side_effect=[failed, self.PASS])
+        with mock.patch.multiple(daily, generate_draft_news=lambda _s: self.draft("원래 본문"),
+                                 fact_check_agent=facts, revise_draft=mock.Mock(),
+                                 quality_check_agent=lambda _d, _c: self.QUALITY, MAX_ATTEMPTS=1):
+            daily._generate_valid_draft("news", [], [])
+        self.assertEqual(facts.call_args.kwargs["required_claims"], [])
+
     def test_topic_duplication_is_not_revised(self) -> None:
         duplicate = {**self.PASS, "중복충돌": False, "_reason": "최근 글과 주제 동일"}
         result, revise = self.run_attempts([duplicate])
@@ -696,6 +755,7 @@ class ReviseStepTests(unittest.TestCase):
         prompt = claude.call_args.args[0]
         self.assertIn("지적: 원문에 없음", prompt)
         self.assertIn("새로운 사실·수치·이름·링크를 추가하지 마세요", prompt)
+        self.assertIn("'확인하지 못했다'", prompt)
         self.assertEqual(revised["title"], "제목")  # TITLE 줄이 없으면 원래 제목 유지
         self.assertIn("고친 본문", revised["body"])
 

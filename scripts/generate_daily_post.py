@@ -710,14 +710,17 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         (
             f"- {source['title']} | 설명: {source['description']} | 언어: "
             f"{source.get('language') or '미표기'} | stars: {source['stars']} | "
-            f"생성일: {source['created_at']} | 최근 push: {source['pushed_at']} | "
+            f"생성일: {source['created_at']} | 생성 후 일수: {source.get('age_days', '미표기')}일 | "
+            f"최근 push: {source['pushed_at']} | "
             f"생성 후 일평균 stars(총 stars/생성 일수): {source['stars_per_day']} | "
             f"라이선스: {source.get('license') or '미표기'} | URL: {source['url']}"
         )
         for source in sources
     )
     prompt = (
-        "당신은 Frontend 개발자를 위한 오픈소스 큐레이터입니다. 아래 목록은 GitHub Search "
+        # "Frontend 개발자를 위한"이라고 두었더니 초안이 "이번 Radar는 Frontend 개발자용으로
+        # 공지됐다"를 지어냈다(2026-12-02 수동). 후보는 분야를 거르지 않으므로 분야를 적지 않는다.
+        "당신은 개발자를 위한 오픈소스 큐레이터입니다. 아래 목록은 GitHub Search "
         "API에서 최근 30일 내 생성된 저장소를 가져온 뒤, 코드가 성장 속도·최근 활동·언어와 "
         "소유자 다양성을 기준으로 선정한 실제 데이터입니다.\n\n"
         f"{source_block}\n\n"
@@ -729,6 +732,9 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         + METADATA_ATTRIBUTION_RULE +
         "- '생성 후 일평균 stars'는 현재 총 stars를 생성 일수로 나눈 근사치일 뿐, 실제 일별 "
         "증가량이나 GitHub 공식 트렌딩 점수가 아니라는 점을 도입부에서 짧게 밝히세요.\n"
+        # 생성 5일째 저장소를 "이틀 만에 stars 13694"로 써서 탈락(2026-11-28).
+        "- 기간을 말할 때는 '생성 후 일수' 값을 그대로 쓰고, 날짜를 직접 빼서 계산하지 마세요. "
+        "그 기간에 stars가 '얼마 만에' 늘었다고 쓰지 말고 '생성 후 N일째 현재 stars M개'처럼 쓰세요.\n"
         "- 각 항목은 무엇을 표방하는 프로젝트인지, 어떤 개발자가 살펴볼 만한지, 도입 전에 "
         "무엇을 추가 확인해야 하는지를 3~4문장으로 구체적으로 설명하세요. 추천이나 실사용 "
         "후기처럼 단정하지 마세요.\n"
@@ -939,7 +945,15 @@ def find_broken_mixed_words(body: str) -> list[str]:
 
 # ── 5. 팩트 검증 에이전트 ───────────────────────────────────────────────
 
-def fact_check_agent(draft: dict[str, Any], recent_titles: list[str]) -> dict[str, Any]:
+def fact_check_agent(draft: dict[str, Any], recent_titles: list[str], *,
+                     checklist: Optional[dict[str, Any]] = None,
+                     required_claims: Optional[list[str]] = None) -> dict[str, Any]:
+    """4항목 체크리스트 + 원문 근거 감사.
+
+    checklist: 같은 초안을 다시 감사할 때 이미 받은 체크리스트 결과(다시 호출하지 않는다).
+    required_claims: 직전 감사에서 인용 형식만 틀린 문장. 새 감사가 이 문장들을 빠뜨리면 실패다
+    (다시 뽑기만으로 이미 잡힌 주장이 풀려나지 않도록, Codex 리뷰 2026-12-02).
+    """
     # 들여쓰기는 공백만 늘린다(원문이 길어 토큰 차이가 크다).
     source_block = json.dumps(draft.get("review_context", draft["sources"]), ensure_ascii=False)
     recent_block = "\n".join(f"- {t}" for t in recent_titles) or "(없음)"
@@ -971,8 +985,12 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str]) -> dict[st
         "- 중복충돌: 최근 게시글과 주제가 사실상 동일하면 FAIL\n"
     )
     prompt += EVIDENCE_RULE
-    text = _claude(prompt, effort="low", max_tokens=CHECKLIST_MAX_TOKENS)
-    result = _parse_checklist(text, ["팩트", "최신성", "공식출처", "중복충돌"])
+    if checklist is None:
+        text = _claude(prompt, effort="low", max_tokens=CHECKLIST_MAX_TOKENS)
+        result = _parse_checklist(text, ["팩트", "최신성", "공식출처", "중복충돌"])
+    else:
+        result = {k: v for k, v in checklist.items() if k != "_checklist"}
+    checklist_result = dict(result)
     if not all(result[k] for k in ("팩트", "최신성", "공식출처", "중복충돌")):
         return result
     audit_prompt = (
@@ -995,6 +1013,12 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str]) -> dict[st
         '{"all_claims_supported": true, "claims": [{"claim": "초안의 정확한 부분문자열", '
         '"supported": true, "url": "실제 evidence URL", "quote": "원문의 정확한 연속 발췌", '
         '"reason": "supported가 false면 원문과 무엇이 다른지 한 줄, true면 빈 문자열"}]}. '
+        # 맞는 주장이 감사 모델의 인용 방식 때문에 떨어졌다: 표 칸을 잘게 잘라 "..."로 잇거나
+        # 칸을 빼먹었다(2026-12-02 수동 Radar 8번 감사 중 4~5번). 코드는 발췌를 글자 그대로 대조한다.
+        "quote는 원문 한 곳을 글자 그대로 복사하세요(링크·백틱·표 기호 포함 원문 표기 그대로 가능). "
+        "표가 근거면 해당 행 한 줄을 처음부터 끝까지 통째로 복사하고, 칸을 고르거나 '...'로 잇지 마세요. "
+        "한 문장의 근거가 여러 행·여러 곳에 있으면 그 문장을 부분문자열로 나눠 claim을 여러 개 만들고 각각 한 곳만 인용하세요. "
+        "'...' 생략은 한 문단 안에서만, 생략한 앞뒤 조각이 각각 12자 이상일 때만 쓰세요. "
         "누락·모순·미지원 주장이 하나라도 있으면 all_claims_supported=false. "
         "전체 사실을 빠짐없이 검사하고 각 사실의 근거를 반환하세요. "
         "README는 저자의 주장으로만 검증하며 독립 실험을 한 것으로 취급하지 마세요. "
@@ -1003,14 +1027,21 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str]) -> dict[st
         # picked·review_context는 sources와 같은 원문을 한 번 더 담고 있어 감사에는 넣지 않는다.
         + json.dumps({k: draft.get(k) for k in ("title", "summary", "body", "sources")}, ensure_ascii=False)
     )
+    if required_claims:
+        audit_prompt += (
+            "\n\n직전 감사에서 아래 문장들의 발췌가 원문과 글자가 달랐습니다. 이 문장들을 반드시 claims에 "
+            "포함하고(나눠도 됨), 원문을 글자 그대로 다시 인용하세요. 근거를 찾지 못하면 supported=false로 두세요.\n"
+            + "\n".join(f"- {c}" for c in required_claims)
+        )
     problems: list[dict[str, str]] = []
     try:
         audit = _parse_json_object(_claude(audit_prompt, effort="medium", max_tokens=AUDIT_MAX_TOKENS))
-        grounded = validate_claim_audit(audit, draft, problems)
+        grounded = validate_claim_audit(audit, draft, problems, required_claims=required_claims)
     except (ValueError, TypeError, KeyError) as e:
         print(f"[DAILY_POST]   근거 감사 응답 처리 실패: {type(e).__name__}: {e}")
         grounded = False
     result["근거검증"] = grounded
+    result["_checklist"] = checklist_result
     if not grounded:
         result["팩트"] = False
         result["_reason"] = "원문 근거 감사 실패 (미지원 주장·부정확한 발췌·응답 형식 확인)"
@@ -1029,6 +1060,11 @@ def revise_draft(draft: dict[str, Any], problems: list[dict[str, str]]) -> Optio
         "아래 기술 블로그 초안에서 검수자가 원문으로 뒷받침되지 않는다고 지적한 부분만 고치세요.\n"
         "- 지적된 문장은 원문 근거 범위로 표현을 좁히거나, 출처를 바르게 달거나, 삭제하세요.\n"
         "- 새로운 사실·수치·이름·링크를 추가하지 마세요. 지적되지 않은 부분은 그대로 두세요.\n"
+        # 지적된 수치를 "README에 명시되지 않았다"로 바꿔, 원문에 있는 정보를 부정하는 새 오류가
+        # 났다(2026-12-02 수동 Radar: 15.1KB·+18~36%).
+        "- 지적 내용에 원문의 올바른 표기가 적혀 있으면 그 표기로 바로잡으세요(새 사실이 아닙니다). "
+        "그렇지 않으면 해당 부분을 삭제하세요. 지적된 정보를 '확인하지 못했다', "
+        "'명시되지 않았다', '공개되지 않았다'처럼 원문에 없다는 말로 바꾸지 마세요.\n"
         "- 출력은 수정된 본문 전체, 그다음 줄에 'TITLE: 제목', 그다음 줄에 'SUMMARY: 요약' 형식입니다. "
         "제목·요약에 지적된 내용이 없으면 그대로 쓰세요.\n\n"
         f"=== 지적 사항 ===\n{listed}\n\n"
@@ -1384,19 +1420,42 @@ def _revise_and_recheck(draft: dict[str, Any], fact_result: dict[str, Any], cont
         [{"claim": "", "reason": fact_result["_reason"]}] if fact_result.get("_reason") else [])
     if not problems or over_token_budget():
         return None
-    print(f"[DAILY_POST]   지적된 {len(problems)}건만 고쳐 쓰기")
-    try:
-        revised = revise_draft(draft, problems)
-    except Exception as e:
-        print(f"[DAILY_POST]   고쳐 쓰기 호출 실패: {e}")
-        return None
-    if revised is None:
-        return None
-    problem = _code_check_problem(revised, content_type)
-    if problem:
-        print(f"[DAILY_POST]   고쳐 쓴 초안 {problem}")
-        return None
-    result = fact_check_agent(revised, recent_titles)
+    # 감사 모델이 맞다고 본 문장인데 자기 인용(발췌·URL)만 원문과 글자가 달랐던 건 초안 문제가
+    # 아니다. 이를 고쳐 쓰게 하면 맞는 수치를 지우고 "확인하지 못했다"로 바꿔 새 오류가 났다
+    # (2026-12-02 수동 Radar). 그런 지적만 있으면 초안은 그대로 두고 감사만 다시 받는다.
+    content_problems = [p for p in problems if not p.get("audit_format")]
+    # 형식만 틀린 문장도 다음 감사에서 반드시 다시 근거를 확인받아야 한다. 안 그러면 새 감사가
+    # 그 문장을 빠뜨리는 것만으로 풀려난다(Codex 리뷰). 단 감사 모델이 초안에 없는 문장을 지어낸
+    # 경우는 초안 문장이 아니라서 요구할 수 없다(요구하면 반드시 실패해 감사 호출만 낭비).
+    format_problems = [p for p in problems if p.get("audit_format")
+                       and p["audit_format"] != "초안에 없는 주장"]
+    if not all(p["claim"].strip() for p in format_problems):
+        return None  # 어떤 문장인지 모르면 다음 감사가 그 문장을 다시 다뤘는지 확인할 수 없다
+    required = [p["claim"] for p in format_problems]
+    if not content_problems:
+        if not fact_result.get("_checklist"):
+            return None
+        # 체크리스트는 이미 통과했으니 다시 부르지 않는다.
+        print(f"[DAILY_POST]   인용 형식 문제 {len(problems)}건뿐 — 초안은 그대로 두고 감사만 다시")
+        result = fact_check_agent(draft, recent_titles, checklist=fact_result["_checklist"],
+                                  required_claims=required)
+        print(f"[DAILY_POST]   재감사 결과: {result}")
+        return draft, result
+    else:
+        print(f"[DAILY_POST]   지적된 {len(content_problems)}건만 고쳐 쓰기")
+        try:
+            revised = revise_draft(draft, content_problems)
+        except Exception as e:
+            print(f"[DAILY_POST]   고쳐 쓰기 호출 실패: {e}")
+            return None
+        if revised is None:
+            return None
+        problem = _code_check_problem(revised, content_type)
+        if problem:
+            print(f"[DAILY_POST]   고쳐 쓴 초안 {problem}")
+            _save_rejected_draft(revised, content_type, problem)
+            return None
+    result = fact_check_agent(revised, recent_titles, required_claims=required or None)
     print(f"[DAILY_POST]   고쳐 쓴 초안 팩트 검증: {result}")
     return revised, result
 

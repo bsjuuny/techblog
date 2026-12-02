@@ -300,7 +300,100 @@ class SourceEvidenceTests(unittest.TestCase):
         audit = self.audit()
         audit["claims"][0]["quote"] = "The model has 7B parameters."
         self.assertFalse(evidence.validate_claim_audit(audit, self.draft(), problems))
-        self.assertEqual(problems, [{"claim": "모델 크기는 740M입니다.", "reason": "원문에 없는 발췌"}])
+        self.assertEqual(problems, [{"claim": "모델 크기는 740M입니다.", "reason": "원문에 없는 발췌",
+                                     "audit_format": "원문에 없는 발췌"}])
+
+    def test_every_failing_claim_is_collected_not_just_the_first(self):
+        # 2026-12-02: only the first failure was reported, so each revision met the next one.
+        draft = self.draft()
+        draft["body"] = "모델 크기는 740M입니다. 라이선스는 MIT입니다. " + self.readme
+        audit = self.audit()
+        audit["claims"][0]["quote"] = "The model has 7B parameters."
+        audit["claims"].append({"claim": "라이선스는 MIT입니다.", "supported": False, "reason": "원문에 없음",
+                                "url": self.readme, "quote": "The model has 740M parameters."})
+        problems = []
+        self.assertFalse(evidence.validate_claim_audit(audit, draft, problems))
+        self.assertEqual([p["claim"] for p in problems], ["모델 크기는 740M입니다.", "라이선스는 MIT입니다."])
+        self.assertEqual([bool(p.get("audit_format")) for p in problems], [True, False])
+
+    def test_bad_quotes_are_collected_even_when_auditor_reports_unsupported(self):
+        # Codex review: with all_claims_supported=false (the usual shape) the other claims' quotes
+        # were not checked, so the next problem surfaced only after the single revision.
+        draft = self.draft()
+        draft["body"] = "모델 크기는 740M입니다. 라이선스는 MIT입니다. " + self.readme
+        audit = self.audit()
+        audit["all_claims_supported"] = False
+        audit["claims"][0]["quote"] = "The model has 7B parameters."
+        audit["claims"].append({"claim": "라이선스는 MIT입니다.", "supported": False, "reason": "원문에 없음"})
+        problems = []
+        self.assertFalse(evidence.validate_claim_audit(audit, draft, problems))
+        self.assertEqual(sorted(p["claim"] for p in problems), ["라이선스는 MIT입니다.", "모델 크기는 740M입니다."])
+        self.assertEqual([p["claim"] for p in problems if p.get("audit_format")], ["모델 크기는 740M입니다."])
+
+    def test_reaudit_must_cover_required_claims(self):
+        draft = self.draft()
+        draft["body"] = "모델 크기는 740M입니다. 라이선스는 MIT입니다. " + self.readme
+        required = ["모델 크기는 740M입니다."]
+        # Omitting the previously failed sentence fails, even if every returned claim passes.
+        other = {"all_claims_supported": True, "claims": [
+            {"claim": "라이선스는 MIT입니다.", "supported": True, "url": self.readme,
+             "quote": "The model has 740M parameters."}]}
+        problems = []
+        self.assertFalse(evidence.validate_claim_audit(other, draft, problems, required_claims=required))
+        self.assertEqual(problems[-1]["claim"], "모델 크기는 740M입니다.")
+        self.assertTrue(evidence.validate_claim_audit(self.audit(), draft, [], required_claims=required))
+
+        def audit_with(*claims):
+            base = self.audit()["claims"][0]
+            return {"all_claims_supported": True, "claims": [dict(base, claim=c) for c in claims]}
+
+        # A sentence split into parts of at least 12 characters that cover every character passes.
+        draft["body"] = "모델 크기는 740M입니다 > 라이선스는 MIT입니다. " + self.readme
+        whole = ["모델 크기는 740M입니다 > 라이선스는 MIT입니다."]
+        self.assertTrue(evidence.validate_claim_audit(
+            audit_with("모델 크기는 740M입니다 >", "라이선스는 MIT입니다."), draft, [], required_claims=whole))
+        # Dropping an operator (the relation itself) or using short fragments fails (Codex review).
+        self.assertFalse(evidence.validate_claim_audit(
+            audit_with("모델 크기는 740M입니다", "라이선스는 MIT입니다."), draft, [], required_claims=whole))
+        self.assertFalse(evidence.validate_claim_audit(
+            audit_with("모델 크기는", "740M입니다 >", "라이선스는 MIT입니다."), draft, [], required_claims=whole))
+        self.assertFalse(evidence.validate_claim_audit(
+            audit_with("모델 크기는 740M입니다 >"), draft, [], required_claims=whole))
+
+    def test_html_normalization_keeps_code_generics_escaped_tags_and_autolinks(self):
+        doc = "API returns `Result<T>` objects. Use &lt;br&gt; literally. See <https://example.com/x> now"
+        self.assertFalse(evidence.quote_in_document("API returns Result objects.", doc))
+        self.assertTrue(evidence.quote_in_document("API returns Result<T> objects.", doc))
+        self.assertFalse(evidence.quote_in_document("Use literally.", doc))
+        self.assertTrue(evidence.quote_in_document("Use &lt;br&gt; literally.", doc))
+        # The quote is normalized the same way, so a rendered "<br>" in the quote is dropped and
+        # fails closed (rejected, never a false match).
+        self.assertFalse(evidence.quote_in_document("Use <br> literally.", doc))
+        # One-letter generics are not tags (Codex review: "Result<S>" was stripped).
+        for generic in ("S", "s", "A", "b", "P", "Br"):
+            doc = f"API returns Result<{generic}> objects."
+            self.assertFalse(evidence.quote_in_document("API returns Result objects.", doc), generic)
+        self.assertFalse(evidence.quote_in_document(
+            "type R = Result objects </s>", "type R = Result<s> objects </s>"))
+        self.assertFalse(evidence.quote_in_document("type T< extends string>", "type T<s extends string>"))
+        self.assertFalse(evidence.quote_in_document("type T extends string>", "type T<s extends string>"))
+        # Real README HTML is still read as rendered text.
+        html_doc = 'Run <code>make</code> then see <a href="x">the docs</a> and <b>bold</b>.'
+        self.assertTrue(evidence.quote_in_document("Run make then see the docs and bold.", html_doc))
+        self.assertFalse(evidence.quote_in_document("See now", doc))
+
+    def test_empty_cell_inside_a_row_is_kept(self):
+        doc = "| Tool | Linux ✅ | | Windows 참고 |\n| Next | row |"
+        self.assertFalse(evidence.quote_in_document("Linux ✅ | Windows 참고", doc))
+        self.assertTrue(evidence.quote_in_document("Linux ✅ | | Windows 참고 | Next | row", doc))
+
+    def test_whole_markdown_table_row_quote_matches(self):
+        # The audit prompt now asks for a whole table row copied verbatim (2026-12-02 llm.asm README).
+        row = ("| [`01`](01-qwen3-inference/) | [`01-qwen3-inference/`](01-qwen3-inference/) · `Qwen3-0.6B` static ELF"
+               " | **15.1 KB** (`15,064 B`) | Pure x86-64 NASM | `126.8 tok/s` (40T), `+18%..+36%` vs `llama.cpp` CPU |")
+        doc = "| # | Project | Size | Language | Result |\n|---|---|---|---|---|\n" + row + "\n| [`02`](02-os/) | OS |"
+        self.assertTrue(evidence.quote_in_document(row, doc))
+        self.assertFalse(evidence.quote_in_document(row.replace("15.1 KB", "51.1 KB"), doc))
 
     def test_quote_failure_logs_cited_url_and_quote(self):
         audit = self.audit()

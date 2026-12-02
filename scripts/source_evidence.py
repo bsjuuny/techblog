@@ -178,27 +178,34 @@ def evidence_sources(sources: list[dict]) -> list[dict]:
     return result
 
 
-def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None) -> bool:
+def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None, *,
+                         required_claims: list[str] | None = None) -> bool:
     """Fail closed on unsupported claims or fabricated quotes, even after checklist PASS.
 
     The model assesses coverage and semantic entailment; code verifies the quoted evidence
     actually exists in a fetched document. This is not a proof of semantic correctness.
     Rejected claims are appended to ``problems`` ({"claim", "reason"}) so a revision can
-    target exactly those sentences.
+    target exactly those sentences. Every claim is checked, also when the auditor already
+    reported unsupported ones, so one revision sees every problem (2026-12-02).
+    required_claims (a re-audit of the same draft) must each be covered by claims that pass.
     """
     problems = [] if problems is None else problems
-    if not isinstance(audit, dict) or audit.get("all_claims_supported") is not True:
+    if not isinstance(audit, dict):
+        print("[DAILY_POST]   근거 감사 탈락(응답 형식 오류)")
+        return False
+    model_ok = audit.get("all_claims_supported") is True
+    claims = audit.get("claims")
+    if not model_ok:
         print("[DAILY_POST]   근거 감사 탈락(감사 모델이 미지원 주장 있음으로 판정)")
-        for claim in (audit.get("claims") if isinstance(audit, dict) else None) or []:
+        for claim in claims if isinstance(claims, list) else []:
             if isinstance(claim, dict) and claim.get("supported") is not True:
                 print(f"[DAILY_POST]     미지원: {str(claim.get('claim', ''))[:80]}")
                 if claim.get("reason"):
                     print(f"[DAILY_POST]     이유: {str(claim['reason'])[:160]}")
                 problems.append({"claim": str(claim.get("claim", "")), "reason": str(claim.get("reason", ""))})
-        return False
-    claims = audit.get("claims")
     if not isinstance(claims, list) or not claims:
-        print("[DAILY_POST]   근거 감사 탈락(주장 목록 없음)")
+        if model_ok:
+            print("[DAILY_POST]   근거 감사 탈락(주장 목록 없음)")
         return False
     documents = {e["url"]: e["text"] for s in draft["sources"] for e in s.get("evidence", [])}
 
@@ -233,9 +240,18 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None)
             documents[source.get("url") or "local:" + source["sha"]] = "\n".join(
                 [source["title"], source["body"], source.get("files_changed") or ""])
     text = "\n".join(draft.get(k, "") for k in ("title", "summary", "body"))
+    # Check every claim, not just the first failure: a revision that saw only one problem
+    # met the next one in the re-audit (2026-12-02 manual Radar, 4 attempts).
+    grounded = model_ok
+    passed: list[str] = []
     for claim in claims:
+        if not model_ok and isinstance(claim, dict) and claim.get("supported") is not True:
+            continue  # already reported above
         problem = _claim_problem(claim, text, documents)
-        if problem:
+        if not problem:
+            passed.append(_normalize_text(claim["claim"]))
+        else:
+            grounded = False
             snippet = str(claim.get("claim", ""))[:60] if isinstance(claim, dict) else ""
             print(f"[DAILY_POST]   근거 감사 탈락({problem}): {snippet}")
             if problem == "미지원 판정" and isinstance(claim, dict) and claim.get("reason"):
@@ -245,10 +261,44 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None)
                 print(f"[DAILY_POST]     인용 URL: {claim.get('url')}")
                 print(f"[DAILY_POST]     발췌: {str(claim.get('quote', ''))[:160]!r}")
             if isinstance(claim, dict):
-                problems.append({"claim": str(claim.get("claim", "")),
-                                 "reason": str(claim.get("reason") or problem)})
-            return False
-    return True
+                entry = {"claim": str(claim.get("claim", "")),
+                         "reason": str(claim.get("reason") or problem)}
+                if problem in AUDIT_FORMAT_PROBLEMS:
+                    # The auditor judged the sentence supported; only its own quote/URL/fields
+                    # failed. Rewriting the draft for that removed true facts (2026-12-02).
+                    entry["audit_format"] = problem
+                problems.append(entry)
+    for required in required_claims or []:
+        if not _claim_covered(required, passed):
+            print(f"[DAILY_POST]   근거 감사 탈락(재감사가 지적된 문장을 다루지 않음): {required[:60]}")
+            problems.append({"claim": required, "reason": "재감사에서 근거를 다시 확인하지 못함"})
+            grounded = False
+    return grounded
+
+
+def _claim_covered(required: str, passed: list[str]) -> bool:
+    """Every non-space character of the required sentence (punctuation and operators too) lies
+    inside some claim that passed. The re-audit may split a sentence into parts of at least
+    MIN_ELIDED_PART characters, but may not drop any of it: splitting "A > B" into "A" and "B"
+    would otherwise leave the relation unchecked (Codex review)."""
+    target = _normalize_text(required)
+    if not target:
+        return False
+    if any(target in p for p in passed):
+        return True
+    covered = [False] * len(target)
+    for part in passed:
+        if len(part) < MIN_ELIDED_PART:
+            continue
+        start = target.find(part)
+        while start >= 0:
+            covered[start:start + len(part)] = [True] * len(part)
+            start = target.find(part, start + 1)
+    return all(c or ch.isspace() for ch, c in zip(target, covered))
+
+
+# Failures of the auditor's own citation, not of the draft sentence.
+AUDIT_FORMAT_PROBLEMS = {"원문에 없는 발췌", "수집하지 않은 URL", "필드 누락", "초안에 없는 주장"}
 
 
 def _claim_problem(claim, text: str, documents: dict[str, str]) -> str:
@@ -274,8 +324,15 @@ MIN_ELIDED_PART = 12
 
 
 _MD_LINK = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
-# Tags only (a letter or "/" after "<"), so prose like "a < b > c" is kept.
-_HTML_TAG = re.compile(r"</?[A-Za-z][^<>\n]*>")
+# Real lowercase HTML tag names only, so "Result<T>", "Vec<String>" and "<https://…>" are kept.
+# One-letter names (a b i p s u) double as generics ("Result<S>"), so they count as tags only
+# when closing, a link ("<a href=…>"), or not glued to a word and closed later on the same line
+# ("see <b>x</b>"); "Result<s>" and "<s extends string>" stay text (Codex review).
+_HTML_TAG = re.compile(
+    r"</?(?:em|strong|br|hr|sub|sup|small|kbd|code|pre|del|ins|mark|span|div|img|picture|source|"
+    r"video|details|summary|center|font|table|thead|tbody|tr|td|th|ul|ol|li|h[1-6])(?:\s[^<>\n]*)?/?>"
+    r"|</[abipsu]>|<a\s+href=[^<>\n]*>|(?<!\w)<([abipsu])>(?=[^\n]*</\1>)")
+_TABLE_ROW_JOIN = re.compile(r"\|[ \t]*\r?\n[ \t]*\|")
 
 
 def _normalize_text(text: str) -> str:
@@ -289,7 +346,12 @@ def _normalize_text(text: str) -> str:
     # and README notes are blockquotes ("> > We have adapted"), 2026-11-07 Radar.
     # README markdown tables carry inline HTML: "✅&nbsp;playable", "**Minecraft Preview**<br><sub>…"
     # are quoted as rendered text ("✅ playable"), 2026-12-02 Radar (xcl README).
-    text = _HTML_TAG.sub(" ", html.unescape(text))
+    # Strip tags before unescaping so an escaped literal ("&lt;br&gt;") stays text; only real HTML
+    # tag names, so "Result<T>" and autolinks "<https://…>" are kept (Codex review 2026-12-02).
+    text = html.unescape(_HTML_TAG.sub(" ", text))
+    # A table row ends "|" and the next starts "|": a quote reads "– | Unicorn" across rows.
+    # Only row joins collapse; an empty cell inside a row ("| |") is kept (Codex review).
+    text = _TABLE_ROW_JOIN.sub("|", text)
     text = _MD_LINK.sub(r"\1", text).replace("*", "").replace("[", "").replace("]", "")
     text = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", text)
     text = " ".join(text.translate(_TYPOGRAPHY).replace("`", "").replace('"', "").split())
@@ -301,8 +363,6 @@ def _normalize_text(text: str) -> str:
     text = re.sub(r"(?<=[(\[]) ", "", text)
     # Superscripts come out as "2 1000" ("2<sup>1000</sup>") and are quoted as "2^1000".
     text = re.sub(r"(?<=\w) ?\^ ?(?=\w)", " ", text)
-    # A table row ends "|" and the next starts "|": joined rows read "– | | Unicorn", quoted "– | Unicorn".
-    text = re.sub(r"\|(?: \|)+", "|", text)
     return re.sub(r" (?=[.,;:!?)\]])", "", text)
 
 
