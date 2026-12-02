@@ -195,6 +195,36 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertTrue(evidence.quote_in_document("even (say) 2^1000 quantum operations would be far below", doc))
         self.assertFalse(evidence.quote_in_document("even (say) 2^100 quantum operations would be far below", doc))
 
+    def test_readme_table_with_inline_html_and_row_breaks(self):
+        # 2026-12-02 Radar: xcl README table cells carry "&nbsp;" and "<br><sub>", and the quote
+        # spans two rows ("– | Unicorn" vs "– |\n| **Unicorn").
+        doc = (
+            "| **Minecraft Preview**<br><sub>`Microsoft.MinecraftBeta` 1.18</sub> | ✅&nbsp;playable | fully playable | – |\n"
+            "| **Unicorn Overlord**<br><sub>`SEGA` 1.0</sub> | ✅&nbsp;playable | fully playable | – |\n"
+            "| **Fortnite**<br><sub>`436609B6.FortniteClient` 2.0</sub> | ✅&nbsp;works | works fully, as far as the game allows without its online services |\n"
+        )
+        quote = ("Minecraft Preview ... ✅ playable | fully playable | – | Unicorn Overlord ... fully playable"
+                 " | – | Fortnite ... works fully, as far as the game allows without it")
+        self.assertTrue(evidence.quote_in_document(quote, doc))
+        self.assertFalse(evidence.quote_in_document(quote.replace("Unicorn Overlord", "Halo Infinite"), doc))
+        self.assertTrue(evidence.quote_in_document("Fortnite | ✅ works | works fully", doc.replace("<br><sub>`436609B6.FortniteClient` 2.0</sub>", "")))
+        self.assertFalse(evidence.quote_in_document("Fortnite | ✅ playable | works fully", doc))
+        # Plain comparisons are not tags and stay.
+        self.assertTrue(evidence.quote_in_document("if a < b > c then", "if a < b > c then"))
+
+    def test_code_check_rejection_saves_draft_outside_work_tree(self):
+        draft = {"title": "t", "summary": "s", "body": "no links here",
+                 "sources": [{"url": "https://github.com/o/r", "title": "o/r"}]}
+        with mock.patch.object(daily, "generate_draft_github_radar", return_value=draft), \
+             mock.patch.object(daily, "fact_check_agent") as fact:
+            self.assertIsNone(daily._generate_valid_draft("github_radar", [], []))
+        fact.assert_not_called()
+        saved = sorted((Path(_usage_dir.name) / "daily-post-rejected").glob("*-github_radar.json"))
+        self.assertEqual(len(saved), daily.MAX_ATTEMPTS)
+        record = json.loads(saved[-1].read_text(encoding="utf-8"))
+        self.assertEqual(record["problem"], "본문 출처 인용 누락")
+        self.assertEqual(record["draft"]["body"], "no links here")
+
     def test_utf8_page_without_charset_header(self):
         body = "<p>Linux kernel · SCSI ’quoted’</p>".encode("utf-8")
 

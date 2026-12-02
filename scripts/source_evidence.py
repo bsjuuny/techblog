@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import html
 import ipaddress
 import json
 import re
@@ -273,6 +274,8 @@ MIN_ELIDED_PART = 12
 
 
 _MD_LINK = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
+# Tags only (a letter or "/" after "<"), so prose like "a < b > c" is kept.
+_HTML_TAG = re.compile(r"</?[A-Za-z][^<>\n]*>")
 
 
 def _normalize_text(text: str) -> str:
@@ -284,6 +287,9 @@ def _normalize_text(text: str) -> str:
     # ("[HarmonyOS](#harmonyos)" vs "HarmonyOS", "**Android version**", 2026-10-25).
     # The auditor also keeps a link's brackets but drops its target ("[DeepSeek Harness]..."),
     # and README notes are blockquotes ("> > We have adapted"), 2026-11-07 Radar.
+    # README markdown tables carry inline HTML: "✅&nbsp;playable", "**Minecraft Preview**<br><sub>…"
+    # are quoted as rendered text ("✅ playable"), 2026-12-02 Radar (xcl README).
+    text = _HTML_TAG.sub(" ", html.unescape(text))
     text = _MD_LINK.sub(r"\1", text).replace("*", "").replace("[", "").replace("]", "")
     text = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", text)
     text = " ".join(text.translate(_TYPOGRAPHY).replace("`", "").replace('"', "").split())
@@ -295,6 +301,8 @@ def _normalize_text(text: str) -> str:
     text = re.sub(r"(?<=[(\[]) ", "", text)
     # Superscripts come out as "2 1000" ("2<sup>1000</sup>") and are quoted as "2^1000".
     text = re.sub(r"(?<=\w) ?\^ ?(?=\w)", " ", text)
+    # A table row ends "|" and the next starts "|": joined rows read "– | | Unicorn", quoted "– | Unicorn".
+    text = re.sub(r"\|(?: \|)+", "|", text)
     return re.sub(r" (?=[.,;:!?)\]])", "", text)
 
 

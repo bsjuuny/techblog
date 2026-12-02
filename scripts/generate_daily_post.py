@@ -1332,6 +1332,27 @@ def _fact_pass(result: dict[str, Any]) -> bool:
     return all(result[k] for k in ("팩트", "최신성", "공식출처", "중복충돌"))
 
 
+REJECTED_KEEP = 30
+
+
+def _save_rejected_draft(draft: dict[str, Any], content_type: str, problem: str) -> None:
+    """코드 검사에서 떨어진 초안을 .git/ 아래에 남긴다(작업 트리 밖이라 다음 실행을 막지 않음).
+    2026-11-28 Radar 가 출력 1천 토큰짜리 초안으로 "본문 출처 인용 누락"을 두 번 냈는데
+    초안이 없어 원인을 볼 수 없었다. 최근 REJECTED_KEEP 개만 둔다."""
+    try:
+        out = _USAGE_DIR / "daily-post-rejected"
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        path = out / f"{stamp}-{content_type}.json"
+        path.write_text(json.dumps({"problem": problem, "content_type": content_type, "draft": draft},
+                                   ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print(f"[DAILY_POST]   탈락 초안 저장: {path.name} (본문 {len(draft.get('body') or '')}자)")
+        for old in sorted(out.glob("*.json"))[:-REJECTED_KEEP]:
+            old.unlink(missing_ok=True)
+    except (OSError, TypeError, ValueError) as e:
+        print(f"[DAILY_POST]   탈락 초안 저장 실패(무시): {e}")
+
+
 def _code_check_problem(draft: dict[str, Any], content_type: str) -> str:
     """검수 호출 전에 코드로 거르는 결함. 문제가 없으면 빈 문자열."""
     # Research adds only URLs actually fetched. Never allow all candidate URLs for TIL.
@@ -1410,6 +1431,7 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
         problem = _code_check_problem(draft, content_type)
         if problem:
             print(f"[DAILY_POST]   {problem}, 재시도")
+            _save_rejected_draft(draft, content_type, problem)
             continue
         # Keep only referenced subjects and their fetched evidence for both reviewers.
         cited = used_sources(draft["body"], draft["sources"])
