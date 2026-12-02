@@ -41,6 +41,16 @@ PII_PATTERN = re.compile(
     r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
     re.IGNORECASE,
 )
+# 실제로 메일이 갈 수 없는 예약 도메인(RFC 2606·6761). 자동 글이 README 의 예시 계정
+# ("...@linger.local")을 인용해 오탐이 났다(2026-11-22 글).
+RESERVED_EMAIL_DOMAIN = re.compile(r"@(?:[A-Z0-9-]+\.)*(?:example\.(?:com|net|org)|example|local|localhost|test|invalid)$",
+                                   re.IGNORECASE)
+
+
+def _reserved_example(value: str) -> bool:
+    return "@" in value and bool(RESERVED_EMAIL_DOMAIN.search(value))
+
+
 LIQUID_OPEN = re.compile(r"{%\s*(for|if|unless)\b")
 LIQUID_CLOSE = re.compile(r"{%\s*end(for|if|unless)\s*%}")
 
@@ -74,7 +84,7 @@ for path in ROOT.rglob("*"):
     if "\t" in text and path.suffix.lower() in {".yml", ".yaml"}:
         errors.append(f"tab indentation in YAML: {relative}")
 
-    if path.name not in REPORTS and PII_PATTERN.search(text):
+    if path.name not in REPORTS and any(not _reserved_example(m.group(0)) for m in PII_PATTERN.finditer(text)):
         errors.append(f"PII-like value in public source: {relative}")
 
     if path.name not in REPORTS and any(
