@@ -1049,6 +1049,20 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str], *,
     return result
 
 
+def _paragraphs(body: str) -> list[str]:
+    return [" ".join(p.split()) for p in re.split(r"\n\s*\n", body) if p.strip()]
+
+
+def _added_paragraphs(original: str, revised: str) -> list[str]:
+    """고쳐 쓰기는 지적된 문단을 고치거나 지우기만 한다. 원래 없던 문단이 사라진 문단보다
+    많으면 모델이 설명 문장 같은 것을 덧붙인 것이다 — 그 새 문단들을 돌려준다.
+    (2026-12-02 "...해당 문장만 '표방' 범위로 좁혀 수정합니다."가 본문 첫 줄로 발행됨)"""
+    before, after = _paragraphs(original), _paragraphs(revised)
+    new = [p for p in after if p not in set(before)]
+    removed = [p for p in before if p not in set(after)]
+    return new if len(new) > len(removed) else []
+
+
 def revise_draft(draft: dict[str, Any], problems: list[dict[str, str]]) -> Optional[dict[str, Any]]:
     """검수가 지적한 문장만 고치게 한다. 새 사실은 넣지 못하게 하고, 결과는 다시 검수를 받는다.
 
@@ -1066,7 +1080,9 @@ def revise_draft(draft: dict[str, Any], problems: list[dict[str, str]]) -> Optio
         "그렇지 않으면 해당 부분을 삭제하세요. 지적된 정보를 '확인하지 못했다', "
         "'명시되지 않았다', '공개되지 않았다'처럼 원문에 없다는 말로 바꾸지 마세요.\n"
         "- 출력은 수정된 본문 전체, 그다음 줄에 'TITLE: 제목', 그다음 줄에 'SUMMARY: 요약' 형식입니다. "
-        "제목·요약에 지적된 내용이 없으면 그대로 쓰세요.\n\n"
+        "제목·요약에 지적된 내용이 없으면 그대로 쓰세요.\n"
+        # 고친 방법을 설명하는 문장이 본문 첫 줄로 발행됐다(2026-12-02 수동 Radar).
+        "- 수정 내용 설명, 인사, 머리말을 붙이지 마세요. 출력의 첫 줄은 본문의 첫 줄이어야 합니다.\n\n"
         f"=== 지적 사항 ===\n{listed}\n\n"
         f"=== 제목 ===\n{draft['title']}\n\n=== 요약 ===\n{draft.get('summary', '')}\n\n"
         f"=== 본문 ===\n{draft['body']}\n"
@@ -1074,6 +1090,10 @@ def revise_draft(draft: dict[str, Any], problems: list[dict[str, str]]) -> Optio
     text = _claude(prompt, effort="medium")
     title, summary, body = _split_meta(text)
     if not body:
+        return None
+    added = _added_paragraphs(draft["body"], body)
+    if added:
+        print(f"[DAILY_POST] 고쳐 쓰기가 새 문단을 덧붙여 버림: {added[0][:60]!r}")
         return None
     return {**draft, "title": title if "TITLE:" in text else draft["title"],
             "summary": summary or draft.get("summary", ""), "body": body}

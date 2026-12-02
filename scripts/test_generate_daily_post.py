@@ -759,6 +759,19 @@ class ReviseStepTests(unittest.TestCase):
         self.assertEqual(revised["title"], "제목")  # TITLE 줄이 없으면 원래 제목 유지
         self.assertIn("고친 본문", revised["body"])
 
+    def test_revise_rejects_added_preamble(self) -> None:
+        # 2026-12-02: 고친 방법을 설명하는 문장이 본문 첫 줄로 발행됐다.
+        draft = {**self.draft("x"), "body": "## 소제목\n\n맞는 문장.\n\n틀린 문장."}
+        problem = [{"claim": "틀린 문장.", "reason": "원문에 없음"}]
+        cases = {
+            "지적 사항은 하나이므로 해당 문장만 좁혀 수정합니다.\n\n## 소제목\n\n맞는 문장.\n\n고친 문장.": False,
+            "## 소제목\n\n맞는 문장.\n\n고친 문장.": True,   # 고치기
+            "## 소제목\n\n맞는 문장.": True,                 # 지우기
+        }
+        for reply, accepted in cases.items():
+            with self.subTest(reply=reply[:12]), mock.patch.object(daily, "_claude", return_value=reply):
+                self.assertEqual(daily.revise_draft(draft, problem) is not None, accepted)
+
 
 class FactCheckAuditTests(unittest.TestCase):
     """근거 감사 호출의 토큰 한도와 잘린 응답 처리. Claude 호출은 가짜 응답으로 대신한다."""

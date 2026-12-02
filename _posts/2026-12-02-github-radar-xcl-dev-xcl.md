@@ -18,7 +18,6 @@ toc: false
 {: .notice--warning}
 
 <!-- generator-runtime: {"sha": "2336c865f67b2c666c6995882f4b9a8785767128", "branch": "master", "files": {"daily_runtime.py": "21d242511f35f976c917f20f0d4e9cde664f0fc98fb03691b4505f02cce35e26", "generate_daily_post.py": "41fb7becd4c4970f2966b21c21f1bc153e4edaf4d770ac45db05f90b37d41c6c", "make_og_image.py": "ff6b7c40f77aefc1ba2a9f339a3dfa9116cf0e1425f3635266a43e9742d03d96", "normalize_post_meta.py": "92346af1d91744be1ae50ba52eeb789b00ad952b978e433fae26dbc02fa9c924", "post_meta.py": "aa09670c44ac913f507f7107b3953855481a67ce63241a3efefdf8d9a056f8d3", "source_evidence.py": "7ac8b678aaba8840be6fd92129905fe4e7a323bad9f9a2e5e2a96b34556e901f", "test_daily_runtime.py": "250e050832f6604be6d5c4b8897643170f29f618013ed813260144dde9443c80", "test_generate_daily_post.py": "8b1dcec19cbf2caea1215a03152dfea9ab8dae536114c0d8e896e146dd7f7413", "test_publication_outcome.py": "d4c48db997ad892e4598c1c87ec3dd5aa2ac95ab0e152d6f1c946f798e3a604d", "test_source_evidence.py": "125359419724b78c85f96254d3717e8ab866c89bfbfe35b12b355d09eef54ce3", "verify_site.py": "5b5eb6394ddd0261b308918b4b7bd481ac1aea1b29d9e653ac33f9dbfe30146a"}} -->
-조직된 지적 사항은 하나이므로, 해당 문장만 "표방" 범위로 좁혀 수정합니다.
 
 ## 이번 주 GitHub Radar: 프런트엔드 관점에서 본 고성장 저장소 5개
 
