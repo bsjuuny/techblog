@@ -480,13 +480,24 @@ class MixedWordTests(unittest.TestCase):
 class TilPromptTests(unittest.TestCase):
     def test_prompt_does_not_suggest_an_age_and_forbids_elapsed_periods(self) -> None:
         source = {"title": "example/project", "url": "https://github.com/example/project",
-                  "description": "A sufficiently descriptive project", "created_at": "2026-10-12T00:00:00Z"}
+                  "description": "A sufficiently descriptive project", "created_at": "2026-10-12T00:00:00Z",
+                  "evidence": [{"url": "https://github.com/example/project/blob/" + "a" * 40 + "/README.md", "kind": "official_readme", "text": "README"}]}
         with mock.patch.object(daily, "enrich_sources", return_value=[source]), \
              mock.patch.object(daily, "_claude", return_value="본문\nTITLE: 제목") as claude:
             daily.generate_draft_til([source])
         prompt = claude.call_args.args[0]
         self.assertNotIn("14일", prompt)
         self.assertIn("경과 기간은 쓰지 말고", prompt)
+
+    def test_repository_without_readme_is_skipped_before_any_paid_call(self) -> None:
+        # 2026-12-04: README 429 led to a published TIL that only listed stars and language.
+        source = {"title": "example/project", "url": "https://github.com/example/project",
+                  "description": "A sufficiently descriptive project", "stars": 10,
+                  "evidence": [], "evidence_error": "429 Client Error: Too Many Requests"}
+        with mock.patch.object(daily, "enrich_sources", return_value=[source]),              mock.patch.object(daily, "_claude") as claude:
+            with self.assertRaisesRegex(ValueError, "README 미확보"):
+                daily.generate_draft_til([source])
+        claude.assert_not_called()
 
 
 class CostControlTests(unittest.TestCase):
@@ -616,12 +627,14 @@ class PromptRuleTests(unittest.TestCase):
         self.assertIn("GitHub 저장소 정보 기준", prompt)
 
     def test_til_has_metadata_rule(self) -> None:
-        source = {**self.radar_source(), "description": "A sufficiently descriptive project"}
+        source = {**self.radar_source(), "description": "A sufficiently descriptive project",
+                  "evidence": [{"url": "https://github.com/example/project/blob/" + "a" * 40 + "/README.md", "kind": "official_readme", "text": "README"}]}
         _, prompt = self.capture(daily.generate_draft_til, [source], enrich_result=[source])
         self.assertIn("'README에 따르면'으로 쓰지 마세요", prompt)
 
     def test_til_and_engineering_are_short_and_summary_first(self) -> None:
-        source = {**self.radar_source(), "description": "A sufficiently descriptive project"}
+        source = {**self.radar_source(), "description": "A sufficiently descriptive project",
+                  "evidence": [{"url": "https://github.com/example/project/blob/" + "a" * 40 + "/README.md", "kind": "official_readme", "text": "README"}]}
         _, til = self.capture(daily.generate_draft_til, [source], enrich_result=[source])
         self.assertIn("900~1300자", til)
         self.assertIn("README에 있는 사실을 먼저 요약", til)

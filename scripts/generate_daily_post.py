@@ -659,6 +659,11 @@ def generate_draft_til(sources: list[dict[str, Any]], pick_rank: int = 0) -> dic
     picked = ranked[min(pick_rank, len(ranked) - 1)]
     # Only the selected subject is research material; other search hits are candidates.
     [picked] = enrich_sources([picked], max_chars=README_MAX_CHARS)
+    if not _readme_url(picked):
+        # Without the README a TIL can only list stars/language: 2026-12-04 published such a
+        # post ("원문 확인 전 기본 정보만 정리"). Skip before any paid call; the retry loop
+        # moves on to the next repository.
+        raise ValueError(f"README 미확보로 이 저장소는 건너뜀: {picked.get('evidence_error') or '원문 없음'}")
     sources = evidence_sources([picked])
     # 원문(README)은 아래 'Fetched source data'에 한 번만 넣는다. 예전엔 여기 JSON까지 세 번 들어갔다.
     source_block = (f"- {picked['title']} | 설명: {picked.get('description') or '없음'} | "
@@ -688,11 +693,7 @@ def generate_draft_til(sources: list[dict[str, Any]], pick_rank: int = 0) -> dic
         "- 링크는 제공된 저장소 및 evidence URL만 사용하세요.\n"
         # README 내용을 쓰면서 저장소 URL만 인용해 공식출처 FAIL이 났다(2026-10-23).
         + (f"- README 내용을 다루는 문단에는 README URL({_readme_url(picked)})을 반드시 인용하세요.\n"
-           if _readme_url(picked) else
-           # README 수집이 막혀도(2026-12-04 GitHub 429) 저장소 정보는 GitHub API 응답이라 인용할 수 있다.
-           "- README를 가져오지 못했습니다. 이 저장소는 evidence_error 규칙의 예외로, 위에 제공된 "
-           "GitHub 저장소 정보(설명·언어·stars·forks·생성일·라이선스)만 사실로 쓰고 저장소 URL을 "
-           "인용하세요. README 내용·기능 목록·사용법은 쓰지 마세요.\n")
+           if _readme_url(picked) else "")
         +
         "- 다른 URL은 절대 만들어내지 마세요.\n"
         "- 마지막 줄에 'TITLE: '으로 시작하는 30자 이내의 한국어 제목을 별도로 제시하세요. "
