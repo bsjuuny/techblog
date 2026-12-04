@@ -93,6 +93,30 @@ class SourceEvidenceTests(unittest.TestCase):
         draft = {**self.draft(), "sources": [source], "body": self.repo}
         self.assertFalse(evidence.validate_claim_audit(self.audit(), draft))
 
+    def test_api_rate_limit_falls_back_to_raw_readme(self):
+        limited = mock.Mock(status_code=429)
+        limited.raise_for_status.side_effect = evidence.requests.HTTPError("429 Client Error")
+        missing = mock.Mock(status_code=404)
+        raw = mock.Mock(status_code=200, content=self.text.encode())
+        with mock.patch.object(evidence.requests, "get", side_effect=[limited, missing, raw]) as get:
+            [source] = evidence.enrich_sources([self.source()])
+        self.assertNotIn("evidence_error", source)
+        self.assertEqual(source["evidence"][0]["kind"], "official_readme")
+        self.assertEqual(source["evidence"][0]["url"], self.repo + "/blob/HEAD/readme.md")
+        self.assertIn("740M", source["evidence"][0]["text"])
+        self.assertIn("raw.githubusercontent.com/example/project/HEAD/readme.md", get.call_args.args[0])
+
+    def test_raw_fallback_failure_keeps_both_errors(self):
+        limited = mock.Mock(status_code=429)
+        limited.raise_for_status.side_effect = evidence.requests.HTTPError("429 Client Error")
+        missing = mock.Mock(status_code=404)
+        with mock.patch.object(evidence.requests, "get",
+                               side_effect=[limited] + [missing] * len(evidence.RAW_README_NAMES)):
+            [source] = evidence.enrich_sources([self.source()])
+        self.assertEqual(source["evidence"], [])
+        self.assertIn("API: 429", source["evidence_error"])
+        self.assertIn("raw: README not found", source["evidence_error"])
+
     def test_repository_metadata_stays_citable_when_readme_fetch_fails(self):
         # 2026-12-04: every README fetch hit GitHub's anonymous 429 and quoted API values
         # ("stars": 45273) were rejected although the writer had been given exactly those.

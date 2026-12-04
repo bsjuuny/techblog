@@ -119,6 +119,39 @@ def _article(url: str) -> str:
     raise ValueError("Too many source redirects")
 
 
+RAW_README_NAMES = ("README.md", "readme.md", "Readme.md", "README.markdown", "README.rst", "README.txt", "README")
+README_MAX_BYTES = 1_000_000
+
+
+def _api_readme(repo: str) -> tuple[str, str]:
+    """README pinned to the current commit via the REST API: (text, citable URL)."""
+    api = f"https://api.github.com/repos/{repo}"
+    response = github_get(api + "/commits/HEAD")
+    response.raise_for_status()
+    sha = response.json()["sha"]
+    response = github_get(api + "/readme", params={"ref": sha})
+    response.raise_for_status()
+    readme = response.json()
+    if readme.get("encoding") != "base64" or readme.get("size", 0) > README_MAX_BYTES:
+        raise ValueError("Unsupported README encoding/size")
+    text = base64.b64decode(readme["content"], validate=False).decode("utf-8")
+    return text, f"https://github.com/{repo}/blob/{sha}/{readme['path']}"
+
+
+def _raw_readme(repo: str) -> tuple[str, str]:
+    """README of the default branch from raw.githubusercontent.com (no API quota)."""
+    for name in RAW_README_NAMES:
+        response = requests.get(f"https://raw.githubusercontent.com/{repo}/HEAD/{name}", timeout=20,
+                                headers={"User-Agent": "techblog-bot/1.0"})
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        if len(response.content) > README_MAX_BYTES:
+            raise ValueError("README too large")
+        return response.content.decode("utf-8"), f"https://github.com/{repo}/blob/HEAD/{name}"
+    raise ValueError("README not found")
+
+
 def enrich_sources(sources: list[dict], max_chars: int = 40_000) -> list[dict]:
     """Attach fetched text, provenance and failure state; never invent missing text.
 
@@ -134,17 +167,16 @@ def enrich_sources(sources: list[dict], max_chars: int = 40_000) -> list[dict]:
         repo = re.fullmatch(r"https://github.com/([\w.-]+/[\w.-]+)/?", url)
         try:
             if repo:
-                api = f"https://api.github.com/repos/{repo[1]}"
-                response = github_get(api + "/commits/HEAD")
-                response.raise_for_status()
-                sha = response.json()["sha"]
-                response = github_get(api + "/readme", params={"ref": sha})
-                response.raise_for_status()
-                readme = response.json()
-                if readme.get("encoding") != "base64" or readme.get("size", 0) > 1_000_000:
-                    raise ValueError("Unsupported README encoding/size")
-                text = base64.b64decode(readme["content"], validate=False).decode("utf-8")
-                evidence_url = f"https://github.com/{repo[1]}/blob/{sha}/{readme['path']}"
+                try:
+                    text, evidence_url = _api_readme(repo[1])
+                except requests.RequestException as api_exc:
+                    # The anonymous API allows 60 calls/hour per IP; raw files are not under
+                    # that limit (2026-12-04: every README fetch hit 429 while the page loaded fine).
+                    print(f"[DAILY_POST] GitHub API로 README 못 받음({api_exc}) — raw 파일로 받기")
+                    try:
+                        text, evidence_url = _raw_readme(repo[1])
+                    except (requests.RequestException, ValueError, UnicodeError) as raw_exc:
+                        raise ValueError(f"API: {api_exc}; raw: {raw_exc}") from raw_exc
                 kind = "official_readme"
             else:
                 text = _article(url)
