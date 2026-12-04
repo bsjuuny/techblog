@@ -51,10 +51,10 @@ from dotenv import load_dotenv
 # 테스트가 `from scripts import generate_daily_post`로 임포트하기도 한다. 두 경우에
 # sys.path 기준이 달라서 형제 모듈 임포트 경로도 달라진다.
 try:
-    from scripts.source_evidence import (body_urls, enrich_sources, evidence_sources, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
+    from scripts.source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
     from scripts.post_meta import clean_excerpt, derive_excerpt, normalize_headings
 except ModuleNotFoundError:  # 스크립트로 직접 실행될 때
-    from source_evidence import (body_urls, enrich_sources, evidence_sources, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
+    from source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
     from post_meta import clean_excerpt, derive_excerpt, normalize_headings
 
 if sys.stdout is not None:
@@ -251,11 +251,9 @@ def fetch_github_trending(
     query 를 주면 기본 검색식(created:>since) 대신 그것을 쓴다."""
     reference_date = reference_date or dt.date.today()
     since = (reference_date - dt.timedelta(days=days)).isoformat()
-    resp = requests.get(
+    resp = github_get(
         "https://api.github.com/search/repositories",
         params={"q": query or f"created:>{since}", "sort": "stars", "order": "desc", "per_page": n},
-        headers={"Accept": "application/vnd.github+json"},
-        timeout=20,
     )
     resp.raise_for_status()
     items = resp.json().get("items", [])
@@ -690,7 +688,11 @@ def generate_draft_til(sources: list[dict[str, Any]], pick_rank: int = 0) -> dic
         "- 링크는 제공된 저장소 및 evidence URL만 사용하세요.\n"
         # README 내용을 쓰면서 저장소 URL만 인용해 공식출처 FAIL이 났다(2026-10-23).
         + (f"- README 내용을 다루는 문단에는 README URL({_readme_url(picked)})을 반드시 인용하세요.\n"
-           if _readme_url(picked) else "")
+           if _readme_url(picked) else
+           # README 수집이 막혀도(2026-12-04 GitHub 429) 저장소 정보는 GitHub API 응답이라 인용할 수 있다.
+           "- README를 가져오지 못했습니다. 이 저장소는 evidence_error 규칙의 예외로, 위에 제공된 "
+           "GitHub 저장소 정보(설명·언어·stars·forks·생성일·라이선스)만 사실로 쓰고 저장소 URL을 "
+           "인용하세요. README 내용·기능 목록·사용법은 쓰지 마세요.\n")
         +
         "- 다른 URL은 절대 만들어내지 마세요.\n"
         "- 마지막 줄에 'TITLE: '으로 시작하는 30자 이내의 한국어 제목을 별도로 제시하세요. "
@@ -833,14 +835,14 @@ def generate_draft_engineering(commits: list[dict[str, Any]], pick_rank: int = 0
     match = re.match(r"https://github.com/([\w.-]+/[\w.-]+)/commit/", picked.get("url") or "")
     if match:
         api = f"https://api.github.com/repos/{match[1]}"
-        response = requests.get(api + "/commits/HEAD", timeout=20)
+        response = github_get(api + "/commits/HEAD")
         response.raise_for_status()
         head = response.json()["sha"]
         # Read current documentation touched by the selected history, pinned to HEAD.
         paths = sorted(set(re.findall(r"(?:[\w.-]+/)*[\w.-]+\.md", "\n".join(
             c.get("files_changed", "") + "\n" + c.get("body", "") for c in context))))
         for doc_path in paths[:8]:
-            response = requests.get(api + "/contents/" + doc_path, params={"ref": head}, timeout=20)
+            response = github_get(api + "/contents/" + doc_path, params={"ref": head})
             if response.status_code == 404:
                 continue
             response.raise_for_status()

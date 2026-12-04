@@ -10,12 +10,31 @@ import datetime as dt
 import html
 import ipaddress
 import json
+import os
 import re
 import socket
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin
 
 import requests
+
+
+def github_get(url: str, *, params: dict | None = None, timeout: int = 20) -> requests.Response:
+    """GET a GitHub REST API URL, authenticated when GITHUB_TOKEN/GH_TOKEN is set.
+
+    Anonymous calls share a 60/hour per-IP limit; on 2026-12-04 every README fetch hit 429
+    and all three til drafts failed the audit. A rejected token (401, e.g. expired) falls
+    back to an anonymous request instead of failing every call.
+    """
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        response = requests.get(url, params=params, timeout=timeout,
+                                headers={**headers, "Authorization": f"Bearer {token}"})
+        if response.status_code != 401:
+            return response
+        print("[DAILY_POST] GitHub 토큰이 거절됨(401) — 토큰 없이 다시 요청")
+    return requests.get(url, params=params, timeout=timeout, headers=headers)
 
 
 def normalized_url(url: str) -> str:
@@ -116,10 +135,10 @@ def enrich_sources(sources: list[dict], max_chars: int = 40_000) -> list[dict]:
         try:
             if repo:
                 api = f"https://api.github.com/repos/{repo[1]}"
-                response = requests.get(api + "/commits/HEAD", timeout=20)
+                response = github_get(api + "/commits/HEAD")
                 response.raise_for_status()
                 sha = response.json()["sha"]
-                response = requests.get(api + "/readme", params={"ref": sha}, timeout=20)
+                response = github_get(api + "/readme", params={"ref": sha})
                 response.raise_for_status()
                 readme = response.json()
                 if readme.get("encoding") != "base64" or readme.get("size", 0) > 1_000_000:
@@ -149,6 +168,12 @@ def headline_only(source: dict) -> dict:
     Page descriptions are dropped too: without the original, the source is link-only.
     """
     return {k: source[k] for k in HEADLINE_FIELDS if k in source}
+
+
+def is_github_repo_metadata(source: dict) -> bool:
+    """A GitHub search API result (repository URL plus API fields), not a scraped page."""
+    return bool(re.fullmatch(r"https://github.com/[\w.-]+/[\w.-]+/?", source.get("url") or "")
+                and "stars" in source)
 
 
 EVIDENCE_RULE = (
@@ -229,6 +254,13 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
             combined = "\n".join(documents[u] for u in urls if u in documents)
             for url in urls:
                 documents[url] = combined
+        elif "evidence" in source and is_github_repo_metadata(source):
+            # README fetch failed, but the repository fields came from the GitHub search API
+            # itself, so stars/language/dates stay citable (2026-12-04: README 429 rejected
+            # every quoted "stars" value although the writer was given exactly those values).
+            add_document(source["url"], json.dumps(
+                {k: v for k, v in source.items() if k not in {"evidence", "evidence_error"}},
+                ensure_ascii=False))
         elif "evidence" in source:
             # Fetch failed: the post may link it by headline, but nothing about its content.
             add_document(source["url"], json.dumps(headline_only(source), ensure_ascii=False))

@@ -93,6 +93,41 @@ class SourceEvidenceTests(unittest.TestCase):
         draft = {**self.draft(), "sources": [source], "body": self.repo}
         self.assertFalse(evidence.validate_claim_audit(self.audit(), draft))
 
+    def test_repository_metadata_stays_citable_when_readme_fetch_fails(self):
+        # 2026-12-04: every README fetch hit GitHub's anonymous 429 and quoted API values
+        # ("stars": 45273) were rejected although the writer had been given exactly those.
+        source = {k: v for k, v in self.source().items() if k != "evidence"}
+        source.update(evidence=[], evidence_error="429 Client Error: Too Many Requests")
+        draft = {**self.draft(), "sources": [source], "body": "stars는 200입니다. " + self.repo}
+        audit = {"all_claims_supported": True, "claims": [
+            {"claim": "stars는 200입니다.", "supported": True, "quote": '"stars": 200', "url": self.repo}]}
+        self.assertTrue(evidence.validate_claim_audit(audit, draft))
+        # README content is still not citable without the README.
+        self.assertFalse(evidence.validate_claim_audit(self.audit(), {**draft, "body": self.readme}))
+
+    def test_failed_non_repository_source_stays_headline_only(self):
+        draft = {**self.draft(), "sources": [self.failed_news()], "body": self.failed_news()["url"]}
+        audit = {"all_claims_supported": True, "claims": [
+            {"claim": "주가 폭포를 사려 한다.", "supported": True,
+             "quote": "Lawmakers want the state to buy the waterfall.", "url": self.failed_news()["url"]}]}
+        self.assertFalse(evidence.validate_claim_audit(audit, draft))
+
+    def test_github_get_uses_token_and_falls_back_when_rejected(self):
+        ok, rejected = mock.Mock(status_code=200), mock.Mock(status_code=401)
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "t"}), \
+                mock.patch.object(evidence.requests, "get", side_effect=[ok]) as get:
+            self.assertIs(evidence.github_get("https://api.github.com/x"), ok)
+        self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer t")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "t"}), \
+                mock.patch.object(evidence.requests, "get", side_effect=[rejected, ok]) as get:
+            self.assertIs(evidence.github_get("https://api.github.com/x"), ok)
+        self.assertNotIn("Authorization", get.call_args.kwargs["headers"])
+        env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_TOKEN", "GH_TOKEN"}}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(evidence.requests, "get", side_effect=[ok]) as get:
+            evidence.github_get("https://api.github.com/x")
+        self.assertNotIn("Authorization", get.call_args.kwargs["headers"])
+
     def failed_news(self):
         return {"title": "Oregon waterfall for sale", "url": "https://apnews.com/article/x", "score": 120,
                 "description": "Lawmakers want the state to buy the waterfall.",
