@@ -397,6 +397,9 @@ _HTML_TAG = re.compile(
     r"video|details|summary|center|font|table|thead|tbody|tr|td|th|ul|ol|li|h[1-6])(?:\s[^<>\n]*)?/?>"
     r"|</[abipsu]>|<a\s+href=[^<>\n]*>|(?<!\w)<([abipsu])>(?=[^\n]*</\1>)")
 _TABLE_ROW_JOIN = re.compile(r"\|[ \t]*\r?\n[ \t]*\|")
+# README badges carry text only in alt ("<img src=…badge… alt=\"Python, Node, …\">"); stripping the
+# tag dropped it, and a literal quote of the alt text failed (2026-12-05 Radar, fast-anything).
+_IMG_ALT = re.compile(r"<img\s[^<>\n]*?\balt=\"([^\"<>\n]*)\"[^<>\n]*>", re.IGNORECASE)
 
 
 def _normalize_text(text: str) -> str:
@@ -412,6 +415,7 @@ def _normalize_text(text: str) -> str:
     # are quoted as rendered text ("✅ playable"), 2026-12-02 Radar (xcl README).
     # Strip tags before unescaping so an escaped literal ("&lt;br&gt;") stays text; only real HTML
     # tag names, so "Result<T>" and autolinks "<https://…>" are kept (Codex review 2026-12-02).
+    text = _IMG_ALT.sub(lambda m: " " + m.group(1) + " ", text)
     text = html.unescape(_HTML_TAG.sub(" ", text))
     # A table row ends "|" and the next starts "|": a quote reads "– | Unicorn" across rows.
     # Only row joins collapse; an empty cell inside a row ("| |") is kept (Codex review).
@@ -442,6 +446,8 @@ def quote_in_document(quote: str, document: str) -> bool:
         return True
     # Split before normalizing: normalizing drops the space in "product. ... We", and the
     # split would then cut "product...." into "product" and ". We ..." (2026-11-07 Radar).
+    # The auditor also copies a badge's attribute itself: 'alt="Python, Node, \u2026">' (2026-12-05).
+    quote = re.sub(r"^\s*alt=\s*\"?|\"?\s*/?>\s*$", "", quote)
     parts = [_normalize_text(p).strip() for p in re.split(r"\.{3}|\u2026", quote)]
     parts = [p for p in parts if p]
     if not parts or (len(parts) > 1 and any(len(p) < MIN_ELIDED_PART for p in parts)):
@@ -452,12 +458,21 @@ def quote_in_document(quote: str, document: str) -> bool:
 _PAIR_RE = re.compile(r"[\w.-]+: ?\S.*")
 
 
+def _with_colon(pair: str, document: str) -> str:
+    """"stars 7125" -> "stars: 7125" when the document has a "stars:" field: the auditor dropped
+    the colons and every correct metadata quote failed (2026-12-05 Radar)."""
+    match = re.fullmatch(r"([A-Za-z_][\w.-]*) (\S.*)", pair)
+    if match and re.search(r"(?<![\w.-])" + re.escape(match[1]) + r": ", document):
+        return f"{match[1]}: {match[2]}"
+    return pair
+
+
 def _metadata_pairs_in_document(quote: str, document: str) -> bool:
     """Metadata quoted as separate fields ("language: C, forks: 1226") matches when every
     "key: value" pair occurs in the document as a whole field (2026-10-25: the fields are not
     adjacent in the JSON, so the joined quote never matched)."""
     pairs = [p.strip(" ,") for p in re.split(r"\.{3}|…|,", _normalize_text(quote))]
-    pairs = [p for p in pairs if p]
+    pairs = [_with_colon(p, document) for p in pairs if p]
     if len(pairs) < 2 or not all(_PAIR_RE.fullmatch(p) for p in pairs):
         return False
     # A field ends at a comma, a closing brace or the end: "language: C" must not match "language: CSS".

@@ -93,6 +93,31 @@ class SourceEvidenceTests(unittest.TestCase):
         draft = {**self.draft(), "sources": [source], "body": self.repo}
         self.assertFalse(evidence.validate_claim_audit(self.audit(), draft))
 
+    def test_badge_alt_text_is_quotable(self):
+        # 2026-12-05 Radar: languages were only in a badge's alt text and every quote failed.
+        readme = ('<p><img src="https://img.shields.io/badge/Python%20%C2%B7%20Node-x" '
+                  'alt="Python, Node, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, C#, R, PowerShell"></p>')
+        for quote in ("Python, Node, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, C#, R, PowerShell",
+                      'alt="Python, Node, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, C#, R, PowerShell">'):
+            self.assertTrue(evidence.quote_in_document(quote, readme), quote)
+        self.assertFalse(evidence.quote_in_document("Python, Node, TypeScript, Rust", readme))
+
+    def test_metadata_pairs_without_colons_match_json_fields(self):
+        document = json.dumps({"stars": 7125, "language": "Rust", "age_days": 3, "license": "GPL-3.0"})
+        self.assertTrue(evidence.quote_in_document("stars 7125, language Rust, age_days 3, license GPL-3.0", document))
+        self.assertTrue(evidence.quote_in_document('"stars": 7125, "language": "Rust"', document))
+        self.assertFalse(evidence.quote_in_document("stars 7126, language Rust", document))
+        self.assertFalse(evidence.quote_in_document("stars 7125, language RustLang", document))
+
+    def test_huge_commit_stat_is_capped(self):
+        stat = "\n".join(f" audio/{i}.mp3 | Bin 0 -> 1 bytes" for i in range(5000))
+        stat += "\n 5000 files changed, 0 insertions(+), 0 deletions(-)"
+        capped = daily._cap_stat(stat)
+        self.assertLess(len(capped), 3000)
+        self.assertTrue(capped.endswith("5000 files changed, 0 insertions(+), 0 deletions(-)"))
+        self.assertIn("4960개 목록 생략", capped)
+        self.assertEqual(daily._cap_stat(" a.py | 2 +-\n 1 file changed"), " a.py | 2 +-\n 1 file changed")
+
     def test_api_rate_limit_falls_back_to_raw_readme(self):
         limited = mock.Mock(status_code=429)
         limited.raise_for_status.side_effect = evidence.requests.HTTPError("429 Client Error")

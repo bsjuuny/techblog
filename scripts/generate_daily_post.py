@@ -529,6 +529,23 @@ def _github_commit_url(repo_dir: Path, sha: str) -> str:
     return f"https://github.com/{m.group(1)}/commit/{sha}" if m else ""
 
 
+ENGINEERING_STAT_MAX_LINES = 40
+
+
+def _cap_stat(stat: str, max_lines: int = ENGINEERING_STAT_MAX_LINES) -> str:
+    """Keep the first files and the "N files changed" summary of `git show --stat`.
+
+    A monglemath commit listing thousands of audio files made a 446,000-character stat; it went
+    into the draft and checklist prompts (about 292,000 input tokens each) and used up the
+    whole day's budget in two calls (2026-12-06).
+    """
+    lines = stat.splitlines()
+    if len(lines) <= max_lines + 1:
+        return stat
+    head, summary = lines[:max_lines], lines[-1]
+    return "\n".join(head + [f" … 파일 {len(lines) - 1 - max_lines}개 목록 생략", summary])
+
+
 def fetch_project_commits(days: int = 7, n: int = 8) -> list[dict[str, Any]]:
     """지난 며칠간의 실제 git 커밋 기록에서 소재를 가져온다(무료, 로컬 git log만 사용,
     API 키 불필요). C:/github 아래의 모든 git 저장소를 대상으로 하되, 본문이 짧은
@@ -569,6 +586,7 @@ def fetch_project_commits(days: int = 7, n: int = 8) -> list[dict[str, Any]]:
                 ).stdout.strip()
             except Exception:
                 files_changed = ""
+            files_changed = _cap_stat(files_changed)
             candidates.append({
                 "repo": repo_dir.name,
                 "sha": sha,
@@ -1022,6 +1040,9 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str], *,
         "표가 근거면 해당 행 한 줄을 처음부터 끝까지 통째로 복사하고, 칸을 고르거나 '...'로 잇지 마세요. "
         "한 문장의 근거가 여러 행·여러 곳에 있으면 그 문장을 부분문자열로 나눠 claim을 여러 개 만들고 각각 한 곳만 인용하세요. "
         "'...' 생략은 한 문단 안에서만, 생략한 앞뒤 조각이 각각 12자 이상일 때만 쓰세요. "
+        # 저장소 정보를 "stars 7125, language Rust"처럼 콜론 없이 적어 맞는 값이 떨어졌다(2026-12-05 Radar).
+        "저장소 정보(stars·language·license 등)는 원문 JSON 표기 그대로 '\"stars\": 7125, \"language\": \"Rust\"'처럼 인용하세요. "
+        "README의 그림·배지에 적힌 내용은 태그나 주소가 아니라 그림 설명(alt) 글자만 인용하세요. "
         "누락·모순·미지원 주장이 하나라도 있으면 all_claims_supported=false. "
         "전체 사실을 빠짐없이 검사하고 각 사실의 근거를 반환하세요. "
         "README는 저자의 주장으로만 검증하며 독립 실험을 한 것으로 취급하지 마세요. "
