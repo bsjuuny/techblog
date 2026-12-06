@@ -94,6 +94,9 @@ NEWS_FETCH_TOP = 5
 # 150,000 이면 news 1회 시도+고쳐 쓰기(약 146,000)로 소진돼 재시도가 사실상 없었다
 # (11-01~12-01 31일 중 12일 상한으로 건너뜀) → 2회 시도가 들어가는 300,000 (2026-12-01).
 DAILY_TOKEN_BUDGET = int(os.getenv("DAILY_TOKEN_BUDGET") or "300000")
+# 호출 한 번의 입력 추정치 상한. 평소 가장 큰 호출은 실측 약 2.4만 토큰(news 초안)이다.
+# 2026-12-06 개발기는 거대 커밋 목록 때문에 호출당 29만 토큰이 그대로 나갔다.
+MAX_CALL_INPUT_TOKENS = int(os.getenv("MAX_CALL_INPUT_TOKENS") or "80000")
 # 하루 누계는 커밋되지 않는 .git 안에 둔다(daily-post.lock 과 같은 자리). 같은 날 재실행도 합산된다.
 _USAGE_DIR = REPO_ROOT / ".git"
 
@@ -607,6 +610,7 @@ def _claude(prompt: str, *, effort: str = "medium", max_tokens: int = DRAFT_MAX_
     effort="low"는 형식이 정해진 체크리스트 판정(fact_check/quality_check)에,
     "medium"은 실제 글 초안 작성처럼 문장력이 필요한 호출에 쓴다.
     """
+    _check_call_budget(prompt)
     response = _client.messages.create(
         model=CLAUDE_MODEL,
         max_tokens=max_tokens,
@@ -647,7 +651,41 @@ def _record_usage(usage: Any) -> None:
           f"(오늘 누적 {total['input'] + total['output']:,} / 상한 {DAILY_TOKEN_BUDGET:,})")
 
 
+class TokenBudgetExceeded(RuntimeError):
+    """A call was refused before sending because it would break the daily budget."""
+
+
+_budget_blocked = False
+
+
+def estimate_input_tokens(prompt: str) -> int:
+    # Measured 2026-12-07: a real news draft prompt of 37,324 characters was 23,304 input tokens
+    # (~1.6 characters per token); the 12-06 commit-list prompt was about 1.5. Only meant to catch
+    # calls far outside the usual range before they are sent, never to bill accurately.
+    return len(prompt) * 2 // 3
+
+
+def _check_call_budget(prompt: str) -> None:
+    """Refuse a call before sending it, not after: the budget used to be checked only at the
+    start of each attempt, so 2026-12-05 reached 360,000 and 2026-12-06 597,000 of 300,000."""
+    global _budget_blocked
+    estimate = estimate_input_tokens(prompt)
+    used = today_usage()
+    spent = used["input"] + used["output"]
+    if estimate > MAX_CALL_INPUT_TOKENS:
+        why = f"호출 한 번 입력 추정 {estimate:,}토큰 > 호출 상한 {MAX_CALL_INPUT_TOKENS:,}"
+    elif spent + estimate > DAILY_TOKEN_BUDGET:
+        why = f"오늘 누적 {spent:,} + 이번 입력 추정 {estimate:,} > 하루 상한 {DAILY_TOKEN_BUDGET:,}"
+    else:
+        return
+    _budget_blocked = True
+    print(f"[DAILY_POST]   호출 보내지 않음: {why}")
+    raise TokenBudgetExceeded(why)
+
+
 def over_token_budget() -> bool:
+    if _budget_blocked:
+        return True
     used = today_usage()
     return used["input"] + used["output"] >= DAILY_TOKEN_BUDGET
 
@@ -1544,20 +1582,23 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
         ) or any(
             e["url"] in cited_urls for e in s.get("evidence", []))]
         draft["sources"] = subjects
-        fact_result = fact_check_agent(draft, recent_titles)
-        print(f"[DAILY_POST]   팩트 검증: {fact_result}")
-        if not _fact_pass(fact_result):
-            print(f"[DAILY_POST]   팩트 검증 실패: {fact_result.get('_reason')}")
-            revised = _revise_and_recheck(draft, fact_result, content_type, recent_titles)
-            if revised is None:
-                print("[DAILY_POST]   재시도")
-                continue
-            draft, fact_result = revised
+        try:
+            fact_result = fact_check_agent(draft, recent_titles)
+            print(f"[DAILY_POST]   팩트 검증: {fact_result}")
             if not _fact_pass(fact_result):
-                print(f"[DAILY_POST]   고쳐 쓴 초안도 팩트 검증 실패, 재시도: {fact_result.get('_reason')}")
-                continue
+                print(f"[DAILY_POST]   팩트 검증 실패: {fact_result.get('_reason')}")
+                revised = _revise_and_recheck(draft, fact_result, content_type, recent_titles)
+                if revised is None:
+                    print("[DAILY_POST]   재시도")
+                    continue
+                draft, fact_result = revised
+                if not _fact_pass(fact_result):
+                    print(f"[DAILY_POST]   고쳐 쓴 초안도 팩트 검증 실패, 재시도: {fact_result.get('_reason')}")
+                    continue
 
-        quality_result = quality_check_agent(draft, content_type)
+            quality_result = quality_check_agent(draft, content_type)
+        except TokenBudgetExceeded:
+            return None
         quality_pass = (
             quality_result["검색의도"] and quality_result["반복제거"]
             and all(quality_result[k] >= SCORE_THRESHOLD for k in ("제목/CTR", "네이버SEO", "모바일UX", "차별성"))

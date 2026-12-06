@@ -604,6 +604,43 @@ class CostControlTests(unittest.TestCase):
         self.assertEqual(marker["tokens"]["input"], 140_000)
         self.assertIn("남은 시도 중단", out.getvalue())
 
+    def test_oversized_call_is_never_sent(self) -> None:
+        # 2026-12-06: a 446,000-character commit list went out as ~292,000 input tokens.
+        create = mock.Mock(side_effect=AssertionError("must not send"))
+        with mock.patch.object(daily._client.messages, "create", create), \
+                mock.patch.object(daily, "_budget_blocked", False), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(daily.TokenBudgetExceeded):
+                daily._claude("x" * (daily.MAX_CALL_INPUT_TOKENS * 2 + 2))
+            self.assertTrue(daily.over_token_budget())
+        create.assert_not_called()
+
+    def test_call_that_would_pass_the_daily_budget_is_never_sent(self) -> None:
+        # 2026-12-05 reached 360,000 of 300,000 because the budget was only checked per attempt.
+        daily._usage_path().write_text(json.dumps({"input": 280_000, "output": 10_000, "calls": 9}),
+                                       encoding="utf-8")
+        create = mock.Mock(side_effect=AssertionError("must not send"))
+        with mock.patch.object(daily._client.messages, "create", create), \
+                mock.patch.multiple(daily, _budget_blocked=False, DAILY_TOKEN_BUDGET=300_000), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(daily.TokenBudgetExceeded):
+                daily._claude("x" * 40_000)  # ~20,000 estimated
+        create.assert_not_called()
+        with mock.patch.object(daily._client.messages, "create", lambda **_kw: self.fake_response(10, 1)), \
+                mock.patch.multiple(daily, _budget_blocked=False, DAILY_TOKEN_BUDGET=300_000), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(daily._claude("x" * 10_000), "ok")  # ~5,000 still fits
+
+    def test_budget_refusal_mid_attempt_ends_the_day_without_crashing(self) -> None:
+        draft = {"title": "t", "summary": "s", "body": "b", "sources": [], "picked": None}
+        with mock.patch.multiple(
+            daily, _budget_blocked=False,
+            generate_draft_news=mock.Mock(return_value=draft), _code_check_problem=lambda *a: "",
+            fact_check_agent=mock.Mock(side_effect=daily.TokenBudgetExceeded("over")),
+        ), contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(daily._generate_valid_draft("news", [], []))
+            self.assertEqual(daily.fact_check_agent.call_count, 1)
+
 
 class PromptRuleTests(unittest.TestCase):
     """Radar 원문 상한·저장소 정보 출처 표기·engineering 지어내기 금지가 프롬프트에 들어가는지."""
