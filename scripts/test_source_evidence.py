@@ -509,16 +509,19 @@ class SourceEvidenceTests(unittest.TestCase):
              "url": source["url"], "quote": "Lawmakers want the state to buy the waterfall."}]}
         self.assertFalse(evidence.validate_claim_audit(audit, draft))
 
-    def test_news_prompt_marks_unfetched_source_link_only(self):
-        enriched = [{**self.failed_news(), "hn_discussion": "https://news.ycombinator.com/item?id=1"}]
-        with mock.patch.object(daily, "enrich_sources", return_value=enriched), \
+    def test_news_prompt_leaves_out_unfetched_sources(self):
+        ok = [{"title": f"ok {i}", "url": f"https://example.com/{i}", "score": 10 + i,
+               "evidence": [{"url": f"https://example.com/{i}", "kind": "original_article", "text": "body"}]}
+              for i in range(3)]
+        failed = {**self.failed_news(), "hn_discussion": "https://news.ycombinator.com/item?id=1"}
+        by_url = {s["url"]: s for s in ok + [failed]}
+        with mock.patch.object(daily, "enrich_sources", side_effect=lambda src, **kw: [by_url[src[0]["url"]]]), \
              mock.patch.object(daily, "_claude", return_value="본문\nTITLE: 제목") as claude:
-            draft = daily.generate_draft_news([self.failed_news()])
+            draft = daily.generate_draft_news([self.failed_news()] + ok)
         prompt = claude.call_args.args[0]
-        self.assertIn("원문 없음", prompt)
+        self.assertNotIn("Oregon waterfall", prompt)
         self.assertNotIn("Lawmakers want", prompt)
-        self.assertEqual(draft["sources"][0]["evidence"], [])
-        self.assertNotIn("description", draft["sources"][0])
+        self.assertNotIn(self.failed_news()["url"], [s["url"] for s in draft["sources"]])
 
     def test_elided_and_typographic_quotes_match_in_order(self):
         doc = "We strongly recommend that you roll all variables.\nDon’t use async/.await in\nChrome\n. " \

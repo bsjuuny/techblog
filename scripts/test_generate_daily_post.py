@@ -541,18 +541,32 @@ class CostControlTests(unittest.TestCase):
                  for i in range(8)]
 
         def fake_enrich(sources, max_chars):
-            return [{**s, "evidence": [{"url": s["url"], "kind": "original_article", "text": "body"}]}
-                    for s in sources]
+            # story 6 fails (e.g. 403): the next-best story takes its place.
+            return [{**s, "evidence": [] if s["score"] == 6 else
+                     [{"url": s["url"], "kind": "original_article", "text": "body"}]} for s in sources]
 
         with mock.patch.object(daily, "enrich_sources", side_effect=fake_enrich) as enrich, \
-             mock.patch.object(daily, "_claude", return_value="본문\nTITLE: 제목"):
+             mock.patch.object(daily, "_claude", return_value="본문\nTITLE: 제목") as claude:
             draft = daily.generate_draft_news(items)
-        [call] = enrich.call_args_list
-        self.assertEqual([s["score"] for s in call.args[0]], [7, 6, 5, 4, 3])
-        self.assertEqual(call.kwargs["max_chars"], daily.NEWS_ARTICLE_MAX_CHARS)
-        link_only = [s for s in draft["sources"] if s.get("evidence_error")]
-        self.assertEqual({s["score"] for s in link_only}, {0, 1, 2})
-        self.assertTrue(all(s["evidence"] == [] and "description" not in s for s in link_only))
+        self.assertEqual([c.args[0][0]["score"] for c in enrich.call_args_list], [7, 6, 5, 4, 3, 2])
+        self.assertTrue(all(c.kwargs["max_chars"] == daily.NEWS_ARTICLE_MAX_CHARS for c in enrich.call_args_list))
+        # Only fetched originals reach the writer (2026-12-07): no link-only subjects.
+        self.assertEqual([s["score"] for s in draft["sources"]], [7, 5, 4, 3, 2])
+        self.assertNotIn("story 6", claude.call_args.args[0])
+        self.assertNotIn("story 1", claude.call_args.args[0])
+
+    def test_news_without_enough_originals_is_skipped_before_any_paid_call(self) -> None:
+        items = [{"title": f"story {i}", "url": f"https://example.com/{i}", "score": i} for i in range(8)]
+
+        def fake_enrich(sources, max_chars):
+            return [{**s, "evidence": [] if s["score"] < 6 else
+                     [{"url": s["url"], "kind": "original_article", "text": "body"}]} for s in sources]
+
+        with mock.patch.object(daily, "enrich_sources", side_effect=fake_enrich), \
+             mock.patch.object(daily, "_claude") as claude:
+            with self.assertRaisesRegex(ValueError, "2건뿐"):
+                daily.generate_draft_news(items)
+        claude.assert_not_called()
 
     def test_reviewers_get_sources_once_without_indent(self) -> None:
         draft = {"title": "제목", "summary": "", "body": "본문", "sources": [self.picked()],

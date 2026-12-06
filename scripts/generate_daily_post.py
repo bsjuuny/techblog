@@ -89,6 +89,7 @@ RADAR_README_MAX_CHARS = 4_000
 NEWS_ARTICLE_MAX_CHARS = 12_000
 # news는 HN 상위 8건 중 점수 상위 몇 건만 원문을 붙이고, 나머지는 제목·링크만 준다.
 NEWS_FETCH_TOP = 5
+NEWS_MIN_SOURCES = 3
 # 하루 토큰 상한(입력+출력). 넘으면 남은 시도를 멈추고 그날은 건너뛴다 — 검증이 계속 실패하는
 # 날 비싼 경로를 끝까지 타지 않게 하는 안전장치. 줄인 뒤 예상치는 하루 7만~10만.
 # 150,000 이면 news 1회 시도+고쳐 쓰기(약 146,000)로 소진돼 재시도가 사실상 없었다
@@ -820,26 +821,35 @@ def generate_draft_news(sources: list[dict[str, Any]]) -> dict[str, Any]:
     # 원문을 못 가져온 기사(차단·크기 초과 등)는 제목+링크로만 소개한다. 예전엔 본문에
     # 링크만 들어가도 근거 감사가 무조건 실패해 그날 발행이 막혔다(2026-10-20 YouTube, 10-22 AP 403).
     # 원문은 점수 상위 NEWS_FETCH_TOP건만 붙인다 — 8건 전부 넣으면 초안 프롬프트만 약 2.7만 토큰이었다.
+    # 2026-12-07(사용자 결정): 원문을 못 가져온 소재는 아예 넘기지 않는다. 제목·링크만 주면 작성
+    # 모델이 내용·배경을 덧붙여 팩트에서 떨어지거나(Tencent·Mt. Gox), 제목만 나열해 품질 검사에서
+    # 떨어졌다(3번 시도 모두). 점수순으로 원문을 가져와 성공한 NEWS_FETCH_TOP건만 쓴다.
     ranked = sorted(sources, key=lambda s: -(s.get("score") or 0))
-    fetched = enrich_sources(ranked[:NEWS_FETCH_TOP], max_chars=NEWS_ARTICLE_MAX_CHARS)
-    skipped = [{**headline_only(s), "evidence": [], "evidence_error": f"원문 미첨부(점수 상위 {NEWS_FETCH_TOP}건만 수집)"}
-               for s in ranked[NEWS_FETCH_TOP:]]
-    sources = [s if s["evidence"] else {**headline_only(s), "evidence": []} for s in fetched] + skipped
+    fetched: list[dict[str, Any]] = []
+    for candidate in ranked:
+        if len(fetched) >= NEWS_FETCH_TOP:
+            break
+        [enriched] = enrich_sources([candidate], max_chars=NEWS_ARTICLE_MAX_CHARS)
+        if enriched["evidence"]:
+            fetched.append(enriched)
+    if len(fetched) < NEWS_MIN_SOURCES:
+        # Raised before any paid call; the retry loop treats it like a failed draft.
+        raise ValueError(f"원문을 가져온 기사 {len(fetched)}건뿐(최소 {NEWS_MIN_SOURCES}건)")
+    sources = fetched
     def _source_line(s: dict[str, Any]) -> str:
         line = f"- {s['title']} (score {s['score']}) — {s['url']}"
-        if s.get("evidence_error"):
-            line += "\n  (원문 없음: 고른다면 제목과 링크만 한 줄로 소개하고 내용은 쓰지 마세요)"
-        elif s.get("description"):
+        if s.get("description"):
             line += f"\n  기사 설명: {s['description']}"
         return line
 
     source_block = "\n".join(_source_line(s) for s in sources)
     prompt = (
         "당신은 Frontend 개발자를 위한 기술 블로그 필자입니다. 아래는 실제 Hacker News API에서 "
-        "가져온 오늘의 top 스토리 헤드라인 목록입니다 (실제 헤드라인과 링크이며, 일부는 원문 "
-        "페이지에서 가져온 실제 meta description이 '기사 설명'으로 함께 달려 있습니다).\n\n"
+        "가져온 오늘의 top 스토리 가운데 원문을 실제로 가져온 기사 목록입니다 (실제 헤드라인과 "
+        "링크이며, 일부는 원문 페이지의 meta description이 '기사 설명'으로 달려 있고, 원문 본문은 "
+        "아래 Fetched source data에 있습니다). 이 목록에 없는 기사는 다루지 마세요.\n\n"
         f"{source_block}\n\n"
-        "이 중 개발자에게 흥미로울 만한 4~6개를 골라서 '오늘의 기술 뉴스 브리핑' 스타일 글을 "
+        "이 중 개발자에게 흥미로울 만한 3~5개를 골라서 '오늘의 기술 뉴스 브리핑' 스타일 글을 "
         "한국어로 작성하세요.\n\n"
         f"{_style_block('news')}"
         "규칙 (반드시 지킬 것):\n"
