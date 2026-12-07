@@ -734,6 +734,56 @@ class ReviseStepTests(unittest.TestCase):
             result = daily._generate_valid_draft("news", [], [])
         return result, revise
 
+    def saved_rejections(self) -> list[dict]:
+        folder = Path(self.usage_dir.name) / "daily-post-rejected"
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
+
+    def test_audit_rejection_saves_draft_with_findings_and_notes_attempt(self) -> None:
+        # 2026-12-07: only code-check failures were kept, so audit verdicts could not be rechecked.
+        daily._attempt_log.clear()
+        problems = [{"claim": "원래 본문", "reason": "원문에 없음"}]
+        failed = {**self.PASS, "팩트": False, "_reason": "지어낸 수치", "_problems": problems}
+        result, _revise = self.run_attempts([failed, failed])
+        self.assertIsNone(result)
+        [saved] = self.saved_rejections()
+        self.assertEqual(saved["stage"], "고쳐 쓴 뒤 팩트·근거 감사")
+        self.assertEqual(saved["review"]["_problems"], problems)
+        self.assertIn("고친 본문", saved["draft"]["body"])
+        [entry] = daily._attempt_log
+        self.assertEqual((entry["attempt"], entry["stage"], entry["reason"]),
+                         (1, "고쳐 쓴 뒤 팩트·근거 감사", "지어낸 수치"))
+        self.assertEqual(entry["subjects"], ["a"])
+
+    def test_quality_rejection_saves_draft_with_scores(self) -> None:
+        daily._attempt_log.clear()
+        low = {**self.QUALITY, "차별성": 10}
+        with mock.patch.multiple(daily, generate_draft_news=lambda _s: self.draft("원래 본문"),
+                                 fact_check_agent=lambda *_a, **_k: self.PASS,
+                                 quality_check_agent=lambda _d, _c: low, MAX_ATTEMPTS=1):
+            self.assertIsNone(daily._generate_valid_draft("news", [], []))
+        [saved] = self.saved_rejections()
+        self.assertEqual(saved["stage"], "품질")
+        self.assertEqual(saved["review"]["차별성"], 10)
+        self.assertIn("차별성 10", daily._attempt_log[0]["reason"])
+
+    def test_marker_lists_attempts(self) -> None:
+        failed = {**self.PASS, "팩트": False, "_reason": "지어낸 수치", "_problems": []}
+        with tempfile.TemporaryDirectory() as status_dir, mock.patch.multiple(
+            daily, _STATUS_DIR=Path(status_dir), get_recent_titles=lambda *a, **k: [],
+            fetch_hackernews_top=lambda: [{"title": "a", "url": self.url}],
+            fetch_til_candidates=lambda: [{"title": "a", "url": self.url}],
+            generate_draft_news=lambda _s: self.draft("원래 본문"),
+            generate_draft_til=lambda _s, pick_rank=0: self.draft("원래 본문"),
+            fact_check_agent=mock.Mock(return_value=failed),
+            revise_draft=mock.Mock(return_value=None), MAX_ATTEMPTS=2,
+        ):
+            daily.run(dt.date(2026, 12, 7))
+            [marker_path] = Path(status_dir).glob("techblog-*.json")
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        self.assertFalse(marker["published"])
+        self.assertEqual([a["attempt"] for a in marker["attempts"]], [1, 2])
+        self.assertEqual({a["stage"] for a in marker["attempts"]}, {"팩트·근거 감사"})
+
     def test_unsupported_claims_are_revised_then_rechecked(self) -> None:
         problems = [{"claim": "원래 본문", "reason": "원문에 없음"}]
         failed = {**self.PASS, "팩트": False, "_reason": "원문 근거 감사 실패", "_problems": problems}

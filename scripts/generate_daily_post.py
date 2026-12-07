@@ -1463,16 +1463,48 @@ def _fact_pass(result: dict[str, Any]) -> bool:
 REJECTED_KEEP = 30
 
 
-def _save_rejected_draft(draft: dict[str, Any], content_type: str, problem: str) -> None:
-    """코드 검사에서 떨어진 초안을 .git/ 아래에 남긴다(작업 트리 밖이라 다음 실행을 막지 않음).
+_attempt_log: list[dict[str, Any]] = []
+
+
+def _note_attempt(content_type: str, attempt: int, stage: str, reason: str,
+                  draft: Optional[dict[str, Any]] = None) -> None:
+    """One line per attempt for the day's status file, which is kept for good while the pm2
+    log rotates away after about 10 days (2026-12-07: earlier failures could not be traced)."""
+    used = today_usage()
+    entry: dict[str, Any] = {"type": content_type, "attempt": attempt, "stage": stage,
+                             "reason": str(reason or "")[:300],
+                             "tokensSoFar": used["input"] + used["output"]}
+    if draft:
+        entry["title"] = draft.get("title") or ""
+        entry["subjects"] = [s.get("title") or s.get("url") for s in draft.get("sources") or []][:8]
+    _attempt_log.append(entry)
+
+
+def _reject(draft: dict[str, Any], content_type: str, attempt: int, stage: str,
+            result: dict[str, Any]) -> None:
+    """Save a draft the reviewers rejected, with what they flagged, and note the attempt."""
+    reason = str(result.get("_reason") or "")
+    if stage == "품질":
+        reason = f"{reason} / 점수 " + ", ".join(
+            f"{k} {result.get(k)}" for k in ("검색의도", "반복제거", "제목/CTR", "네이버SEO", "모바일UX", "차별성"))
+    _save_rejected_draft(draft, content_type, reason, stage=stage, review=dict(result))
+    _note_attempt(content_type, attempt, stage, reason, draft)
+
+
+def _save_rejected_draft(draft: dict[str, Any], content_type: str, problem: str, *,
+                         stage: str = "코드 검사", review: Optional[dict[str, Any]] = None) -> None:
+    """떨어진 초안을 .git/ 아래에 남긴다(작업 트리 밖이라 다음 실행을 막지 않음).
     2026-11-28 Radar 가 출력 1천 토큰짜리 초안으로 "본문 출처 인용 누락"을 두 번 냈는데
-    초안이 없어 원인을 볼 수 없었다. 최근 REJECTED_KEEP 개만 둔다."""
+    초안이 없어 원인을 볼 수 없었다. 2026-12-07부터 팩트·근거 감사·품질에서 떨어진 초안도
+    지적 내용(review)과 함께 남긴다 — "지어냈다" 판정이 맞았는지 초안 없이는 확인할 수 없었다.
+    최근 REJECTED_KEEP 개만 둔다."""
     try:
         out = _USAGE_DIR / "daily-post-rejected"
         out.mkdir(parents=True, exist_ok=True)
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path = out / f"{stamp}-{content_type}.json"
-        path.write_text(json.dumps({"problem": problem, "content_type": content_type, "draft": draft},
+        path.write_text(json.dumps({"stage": stage, "problem": problem, "content_type": content_type,
+                                    "review": review or {}, "draft": draft},
                                    ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         print(f"[DAILY_POST]   탈락 초안 저장: {path.name} (본문 {len(draft.get('body') or '')}자)")
         for old in sorted(out.glob("*.json"))[:-REJECTED_KEEP]:
@@ -1545,7 +1577,7 @@ def _revise_and_recheck(draft: dict[str, Any], fact_result: dict[str, Any], cont
         problem = _code_check_problem(revised, content_type)
         if problem:
             print(f"[DAILY_POST]   고쳐 쓴 초안 {problem}")
-            _save_rejected_draft(revised, content_type, problem)
+            _save_rejected_draft(revised, content_type, problem, stage="고쳐 쓴 뒤 코드 검사")
             return None
     result = fact_check_agent(revised, recent_titles, required_claims=required or None)
     print(f"[DAILY_POST]   고쳐 쓴 초안 팩트 검증: {result}")
@@ -1563,6 +1595,7 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
             used = today_usage()
             print(f"[DAILY_POST] 오늘 토큰 상한 도달({used['input'] + used['output']:,} / "
                   f"{DAILY_TOKEN_BUDGET:,}), 남은 시도 중단")
+            _note_attempt(content_type, attempt, "토큰 상한", "시도 전 하루 상한 도달")
             return None
         print(f"[DAILY_POST] 생성 시도 {attempt}/{attempts}")
         try:
@@ -1577,12 +1610,14 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
                 draft = generate_draft_news(sources)
         except Exception as e:
             print(f"[DAILY_POST]   생성 호출 실패(타임아웃 등), 재시도: {e}")
+            _note_attempt(content_type, attempt, "토큰 상한" if isinstance(e, TokenBudgetExceeded) else "초안 생성", str(e))
             continue
 
         problem = _code_check_problem(draft, content_type)
         if problem:
             print(f"[DAILY_POST]   {problem}, 재시도")
-            _save_rejected_draft(draft, content_type, problem)
+            _save_rejected_draft(draft, content_type, problem, stage="코드 검사")
+            _note_attempt(content_type, attempt, "코드 검사", problem, draft)
             continue
         # Keep only referenced subjects and their fetched evidence for both reviewers.
         cited = used_sources(draft["body"], draft["sources"])
@@ -1600,14 +1635,18 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
                 revised = _revise_and_recheck(draft, fact_result, content_type, recent_titles)
                 if revised is None:
                     print("[DAILY_POST]   재시도")
+                    _reject(draft, content_type, attempt, "팩트·근거 감사", fact_result)
                     continue
                 draft, fact_result = revised
                 if not _fact_pass(fact_result):
                     print(f"[DAILY_POST]   고쳐 쓴 초안도 팩트 검증 실패, 재시도: {fact_result.get('_reason')}")
+                    _reject(draft, content_type, attempt, "고쳐 쓴 뒤 팩트·근거 감사", fact_result)
                     continue
 
             quality_result = quality_check_agent(draft, content_type)
-        except TokenBudgetExceeded:
+        except TokenBudgetExceeded as e:
+            _save_rejected_draft(draft, content_type, str(e), stage="토큰 상한")
+            _note_attempt(content_type, attempt, "토큰 상한", str(e), draft)
             return None
         quality_pass = (
             quality_result["검색의도"] and quality_result["반복제거"]
@@ -1618,8 +1657,10 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
         print(f"[DAILY_POST]   품질 검증: {quality_result}")
         if not quality_pass:
             print("[DAILY_POST]   품질 검증 기준 미달, 재시도")
+            _reject(draft, content_type, attempt, "품질", quality_result)
             continue
 
+        _note_attempt(content_type, attempt, "통과", "", draft)
         return draft
 
     return None
@@ -1650,6 +1691,8 @@ def write_watchdog_status_marker(published: bool, reason: str, *,
                   "runtime": json.loads(os.environ.get("TECHBLOG_RUNTIME", "null")),
                   "outcome": outcome or ("published" if published else "skipped")}
         marker["tokens"] = today_usage()
+        if _attempt_log:
+            marker["attempts"] = _attempt_log
         if content_type:
             marker["contentType"] = content_type
         if fallback_from:
@@ -1667,6 +1710,7 @@ def write_watchdog_status_marker(published: bool, reason: str, *,
 def run(target_date: Optional[dt.date] = None) -> str:
     target_date = target_date or dt.date.today()
     content_type = pick_content_type(target_date)
+    _attempt_log.clear()
     print(f"[DAILY_POST] {target_date.isoformat()} 콘텐츠 유형: {content_type}")
 
     recent_titles = get_recent_titles()
