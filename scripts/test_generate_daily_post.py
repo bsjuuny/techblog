@@ -26,6 +26,9 @@ def setUpModule() -> None:
     # Fake usage accumulates across tests and the env may set a budget; tests that exercise the
     # budget patch it themselves.
     daily.DAILY_TOKEN_BUDGET = 10**12
+    # A manual run passes DAILY_POST_TYPE through the launcher to this test process too
+    # (2026-12-07: forced github_radar made two run() tests fail and blocked the run).
+    os.environ.pop("DAILY_POST_TYPE", None)
 
 
 def tearDownModule() -> None:
