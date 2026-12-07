@@ -1677,6 +1677,10 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
 # 감지해 강제 실행한다 (2026-08-23 실제로 이 문제가 발생 — 크론이 조용히
 # 안 돌았는데 감지할 방법이 없었음).
 _STATUS_DIR = Path("C:/github/scheduler/status")
+# Manual runs that force a content type write their own file so they don't overwrite the
+# scheduled run's record, and the watchdog (exact-name check) still sees the scheduled one.
+_marker_suffix = ""
+CONTENT_TYPES = ("til", "news", "github_radar", "engineering")
 
 
 def write_watchdog_status_marker(published: bool, reason: str, *,
@@ -1697,7 +1701,7 @@ def write_watchdog_status_marker(published: bool, reason: str, *,
             marker["contentType"] = content_type
         if fallback_from:
             marker["fallbackFrom"] = fallback_from
-        (_STATUS_DIR / f"techblog-{date_key}.json").write_text(
+        (_STATUS_DIR / f"techblog-{date_key}{_marker_suffix}.json").write_text(
             json.dumps(marker, ensure_ascii=False),
             encoding="utf-8",
         )
@@ -1709,7 +1713,13 @@ def write_watchdog_status_marker(published: bool, reason: str, *,
 
 def run(target_date: Optional[dt.date] = None) -> str:
     target_date = target_date or dt.date.today()
-    content_type = pick_content_type(target_date)
+    global _marker_suffix
+    # DAILY_POST_TYPE forces one type for a manual run, with no fallback to til/news.
+    forced = os.getenv("DAILY_POST_TYPE", "").strip()
+    if forced and forced not in CONTENT_TYPES:
+        raise SystemExit(f"DAILY_POST_TYPE must be one of {CONTENT_TYPES}: {forced}")
+    _marker_suffix = f"-manual-{forced}" if forced else ""
+    content_type = forced or pick_content_type(target_date)
     _attempt_log.clear()
     print(f"[DAILY_POST] {target_date.isoformat()} 콘텐츠 유형: {content_type}")
 
@@ -1763,6 +1773,10 @@ def run(target_date: Optional[dt.date] = None) -> str:
             content_type = _fallback_content_type(target_date)
 
     marker = {"content_type": content_type, "fallback_from": fallback_from}
+    if forced and fallback_from:
+        print(f"[DAILY_POST] 지정 유형 {forced} 실패, 대체 없이 종료")
+        write_watchdog_status_marker(False, fallback_from, content_type=forced)
+        return "skipped"
 
     if draft is None:
         try:

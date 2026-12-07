@@ -272,7 +272,7 @@ class RunRetryAndFallbackTests(unittest.TestCase):
         }
 
     def run_day(self, target_date, *, facts, radar_bodies=None, radar_sources=None,
-                radar_error=None, commits=None):
+                radar_error=None, commits=None, forced=""):
         sources = [{"title": "example/project", "url": self.url}]
         calls = {"radar": 0, "excluded": []}
         fact_iter = iter(facts)
@@ -308,11 +308,28 @@ class RunRetryAndFallbackTests(unittest.TestCase):
             quality_check_agent=lambda _d, _c: self.PASS_QUALITY,
             write_post=lambda _d, c, _t: Path(temp_dir) / f"{c}.md",
             commit_and_push=lambda _p: None,
-        ), contextlib.redirect_stdout(out):
+        ), mock.patch.dict(os.environ, {"DAILY_POST_TYPE": forced}), contextlib.redirect_stdout(out):
             daily.run(target_date)
             [marker_path] = Path(temp_dir).glob("techblog-*.json")
             marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        calls["marker_name"] = marker_path.name
         return marker, calls, out.getvalue()
+
+    def test_forced_radar_on_a_weekday_does_not_fall_back(self) -> None:
+        monday = dt.date(2026, 12, 7)
+        marker, calls, log = self.run_day(monday, facts=[self.FAIL_FACT] * 3, forced="github_radar")
+        self.assertEqual(calls["radar"], 3)
+        self.assertIn("대체 없이 종료", log)
+        self.assertFalse(marker["published"])
+        self.assertEqual(calls["marker_name"], "techblog-%s-manual-github_radar.json" % dt.date.today().strftime("%Y%m%d"))
+
+    def test_forced_til_publishes_til_on_a_news_day(self) -> None:
+        news_day = next(dt.date(2026, 12, d) for d in range(7, 12)
+                        if daily._fallback_content_type(dt.date(2026, 12, d)) == "news")
+        marker, calls, _ = self.run_day(news_day, facts=[self.PASS_FACT], forced="til")
+        self.assertTrue(marker["published"])
+        self.assertEqual(marker["contentType"], "til")
+        self.assertIn("-manual-til", calls["marker_name"])
 
     def test_radar_retries_until_a_draft_passes(self) -> None:
         marker, calls, log = self.run_day(
