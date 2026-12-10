@@ -20,6 +20,9 @@ _MIN_SENTENCE_CUT = 60
 
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _H1_RE = re.compile(r"^#\s+(.*\S)\s*$")
+# GFM (kramdown input: GFM) needs a space after the hashes; "##제목" renders as plain text
+# (2026-12-10 til-filee). Single "#" is left alone so "#123" or "#태그" lines stay text.
+_TIGHT_HEADING_RE = re.compile(r"^(#{2,6})(?=[^#\s])")
 _ATTR_RE = re.compile(r"^\{:.*\}\s*$")
 _SKIP_LINE_RE = re.compile(r"^\s*(>|#{1,6}\s|[-*_]{3,}\s*$|!\[|\||\{:)")
 _LIST_RE = re.compile(r"^\s*([-*+]|\d+\.)\s+")
@@ -99,6 +102,7 @@ def _normalized(text: str) -> str:
 
 def normalize_headings(body: str, title: str) -> str:
     """본문 H1을 없앤다. 제목과 같은 내용이면 지우고, 아니면 H2로 내린다.
+    "##제목"처럼 # 뒤 공백이 빠진 소제목은 공백을 넣는다.
 
     코드 블록 안의 `# 주석`은 건드리지 않는다.
     """
@@ -110,6 +114,8 @@ def normalize_headings(body: str, title: str) -> str:
             in_fence = not in_fence
             out.append(raw)
             continue
+        if not in_fence:
+            raw = _TIGHT_HEADING_RE.sub(lambda m: m.group(1) + " ", raw)
         m = None if in_fence else _H1_RE.match(raw)
         if m is None:
             out.append(raw)

@@ -487,6 +487,15 @@ class PostMetaTest(unittest.TestCase):
         body = "본문입니다.\n\n```bash\n# 설치 스크립트\nbrew install foo\n```\n"
         self.assertIn("# 설치 스크립트", normalize_headings(body, "제목"))
 
+    def test_heading_without_space_after_hashes_gets_one(self) -> None:
+        # 2026-12-10 til-filee: "##파일 변환기를…" showed as plain text on GitHub Pages (GFM).
+        body = "##파일 변환기를 왜 또 만들었을까\n\n본문\n\n### 이미 공백\n\n#123 이슈\n\n```\n##코드\n```"
+        out = normalize_headings(body, "제목")
+        self.assertIn("## 파일 변환기를 왜 또 만들었을까", out)
+        self.assertIn("### 이미 공백", out)
+        self.assertIn("#123 이슈", out)
+        self.assertIn("##코드", out)
+
 
 class MixedWordTests(unittest.TestCase):
     def test_korean_prefix_with_acronym_is_not_broken(self) -> None:
