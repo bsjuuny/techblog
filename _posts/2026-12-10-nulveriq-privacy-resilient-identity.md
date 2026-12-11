@@ -1,7 +1,7 @@
 ---
 title: "개인정보가 유출되어도 나를 도용할 수 없는 시스템: NULVERIQ의 신원 인증 아키텍처"
 date: 2026-12-10 09:00:00 +0900
-last_modified_at: 2026-12-10 09:00:00 +0900
+last_modified_at: 2026-12-11 10:45:00 +0900
 categories:
   - security
   - architecture
@@ -17,6 +17,18 @@ excerpt: "개인정보를 아는 것과 권한을 행사하는 것을 분리하�
 toc: true
 toc_sticky: true
 ---
+
+> **NULVERIQ 시리즈 (1/5)**  
+> 1. **개념 설계** (이 글)  
+> 2. [구현: DB 유출 공격 실험](/techblog/security/architecture/nulveriq-demo-passkey-disclosure-delivery/)  
+> 3. [계정 복구](/techblog/security/architecture/nulveriq-account-recovery/)  
+> 4. [연구 과제: 영지식·열쇠 나누기·콜드월렛](/techblog/security/architecture/nulveriq-research-zk-split-key-cold-wallet/)  
+> 5. [아는 것만으로는 안 된다는 말의 범위](/techblog/security/architecture/nulveriq-knowledge-is-not-authority-limits/)
+{: .notice--primary}
+
+> **2026-12-11 추가**  
+> 이 글을 쓴 뒤 로컬 [개념 검증 데모](https://github.com/bsjuuny/nulveriq)를 구현했고, 결과는 2~5편에 정리했습니다. 아래 본문과 상태 안내는 설계 시점의 내용 그대로입니다.
+{: .notice--info}
 
 > **문서 상태 안내**  
 > NULVERIQ(널베릭)는 **가칭**이며, 이 글은 기술 기획서 v0.1의 **개념 설계**를 소개합니다. 구현된 제품, 독립 보안 감사, 기관 연동 승인, 경쟁사 실증, 선행특허 조사는 없습니다. 브랜드·도메인·상표권도 확정되지 않았습니다. 본문의 구성요소와 흐름은 모두 개발 예정이거나 검증해야 할 가설입니다.
