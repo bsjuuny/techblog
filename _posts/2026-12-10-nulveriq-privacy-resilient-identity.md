@@ -5,6 +5,8 @@ last_modified_at: 2026-12-11 10:45:00 +0900
 categories:
   - security
   - architecture
+  - NULVERIQ
+permalink: /security/architecture/nulveriq-privacy-resilient-identity/
 category_label: "Security · Architecture"
 tags:
   - Privacy

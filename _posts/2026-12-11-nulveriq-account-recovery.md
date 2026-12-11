@@ -5,6 +5,8 @@ last_modified_at: 2026-12-11 09:10:00 +0900
 categories:
   - security
   - architecture
+  - NULVERIQ
+permalink: /security/architecture/nulveriq-account-recovery/
 category_label: "Security · Architecture"
 tags:
   - Privacy

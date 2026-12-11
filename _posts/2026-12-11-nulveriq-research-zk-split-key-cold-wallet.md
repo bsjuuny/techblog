@@ -5,6 +5,8 @@ last_modified_at: 2026-12-11 09:20:00 +0900
 categories:
   - security
   - architecture
+  - NULVERIQ
+permalink: /security/architecture/nulveriq-research-zk-split-key-cold-wallet/
 category_label: "Security · Architecture"
 tags:
   - Privacy
