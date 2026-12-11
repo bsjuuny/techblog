@@ -1,5 +1,5 @@
 ---
-title: "GitHub 기부금 먹튀 버그 외 오늘의 개발 뉴스 4가지"
+title: "GitHub Sponsors 정산 오류 외 오늘의 개발 뉴스 4가지"
 date: 2026-12-11 01:36:02 +0900
 categories:
   - news
@@ -16,15 +16,17 @@ toc: false
 {: .notice--warning}
 
 <!-- generator-runtime: {"sha": "7ca656dd4ab6c86cc9c653f20e6e91099c195cc3", "branch": "master", "files": {"daily_runtime.py": "21d242511f35f976c917f20f0d4e9cde664f0fc98fb03691b4505f02cce35e26", "generate_daily_post.py": "6389c6c36acbf6ea7ff2515216c89f18060eee360d3b3574f0126d85e3c9fcf0", "make_og_image.py": "ff6b7c40f77aefc1ba2a9f339a3dfa9116cf0e1425f3635266a43e9742d03d96", "normalize_post_meta.py": "92346af1d91744be1ae50ba52eeb789b00ad952b978e433fae26dbc02fa9c924", "post_meta.py": "e7652b1eaff78c36af0a09ca939d6dbf3fc687f7932fbc8f7fe611fa5ba45c64", "source_evidence.py": "0d526d5e0bebdc3174ef5dc5fc5d5ae290dc641472efea4738d8b4a5de2ddcfa", "test_daily_runtime.py": "250e050832f6604be6d5c4b8897643170f29f618013ed813260144dde9443c80", "test_generate_daily_post.py": "2d8be2bbf71720adad65cf390fa8257582c79994d8f02805aa673b2726d6121d", "test_publication_outcome.py": "d4c48db997ad892e4598c1c87ec3dd5aa2ac95ab0e152d6f1c946f798e3a604d", "test_source_evidence.py": "542170880f4deccf505b1a215ad045b0147b4873675fae692771ee4c13e531c2", "verify_site.py": "a5987789d1e81502644d6f5f5d965c27268b1f1825335f58dd822416b42cdd8c"}} -->
-## GitHub Sponsors, 기부금을 수수료로 먹다
+## GitHub Sponsors, 일회성 후원금 정산 오류
 
-OpenFreeMap 개발자 hyperknot이 2년치 GitHub Sponsors 거래 내역을 들여다보다 발견한 버그입니다. 조직 계정 기부는 처리 수수료가 6%인데, 1,000달러 일회성 후원에 대해 GitHub이 60달러만 지급하고 나머지 940달러를 자기 손에 쥐고 있었다고 합니다.
+OpenFreeMap 개발자 hyperknot이 2년치 GitHub Sponsors 거래 내역을 들여다보다 발견한 버그입니다. 조직 계정 후원은 처리 수수료가 6%인데, 1,000달러 일회성 후원에서 영수증에는 수수료 1,000달러가 잡혀 후원자에게 총 1,060달러가 청구됐고, 개발자에게는 60달러만 지급됐습니다(940달러 덜 받음). 6% 수수료 몫이 후원금 자리에 들어간 셈입니다.
 
-개인 계정 후원은 더 심각합니다. 수수료가 0%라 아예 0달러를 지급받은 사례가 있습니다. 원문에 따르면 OpenFreeMap 한 프로젝트에서만 약 5,400달러가 이런 식으로 사라졌다고 합니다.
+개인 계정 후원은 더 심각합니다. 수수료가 0%라 아예 0달러를 지급받은 사례가 있습니다. 원문에 따르면 OpenFreeMap 한 프로젝트에서만 약 5,400달러가 이런 식으로 수수료로 처리됐다고 합니다.
 
-이 버그가 2024년 9월 첫 일회성 후원 시점부터 2년 넘게 방치됐다는 점이 핵심입니다. GitHub Sponsors를 쓰는 오픈소스 메인테이너라면 Activity Feed와 Transaction Export CSV를 직접 대조해볼 가치가 있습니다. 후원 플랫폼을 깊게 신뢰하고 맡겨둔 금액이 조용히 새고 있었다는 사실 자체가, 자동화된 정산 시스템을 운영하는 쪽이라면 참고할 만한 사례입니다.
+이 버그가 2024년 9월 첫 일회성 후원 시점부터 2년 넘게 방치됐다는 점이 핵심입니다. GitHub Sponsors를 쓰는 오픈소스 메인테이너라면 Activity Feed와 Transaction Export CSV를 직접 대조해볼 가치가 있습니다. 정산 오류가 오래 드러나지 않았다는 점은 자동화된 정산 시스템을 운영하는 쪽이라면 참고할 만한 사례입니다.
 
 자세한 거래 내역과 캡처는 [원문](https://hyperknot.com/blog/github-sponsors-fee-bug/)에서 확인할 수 있습니다.
+
+> **정정(2026-12-11):** 금액 표기를 바로잡았습니다. GitHub는 [Hacker News 답변](https://news.ycombinator.com/item?id=50837118)에서 유지보수 담당자 20명 미만이 영향을 받은 결제 버그였다고 밝혔고, 미지급분을 지급하겠다고 했습니다.
 
 ## 벨기에에서 1.1.1.1이 막히는 이유는 뭔가요
 
