@@ -663,6 +663,88 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertNotIn("openai/math", text)
 
 
+class SponsorsCaseTests(unittest.TestCase):
+    """2026-12-11 news: a correct draft fell on the auditor's copy typo, a wrong "$940" one passed."""
+
+    url = "https://example.com/sponsors-bug"
+    article = ("Sponsorship Amount $60.00, Sponsorship Fees $1,000.00, Total $1,060.00. "
+               "They paid me $60 instead of $1,000.")
+    wrong = "GitHub이 60달러만 지급하고 나머지 940달러를 자기 손에 쥐고 있었다고 합니다."
+    right = "영수증에는 수수료 1,000달러가 잡혀 후원자에게 총 1,060달러가 청구됐고 60달러만 지급됐습니다."
+
+    def setUp(self):
+        for module in (evidence, daily):
+            patcher = mock.patch.object(module, "print", create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def draft(self, body):
+        source = {"title": "GitHub Sponsors took a $1k fee", "url": self.url,
+                  "evidence": [{"url": self.url, "kind": "original_article", "text": self.article}]}
+        return {"title": "GitHub Sponsors 정산 오류", "summary": "", "body": body + " " + self.url,
+                "sources": [source], "picked": None}
+
+    def claim(self, text, quote="They paid me $60 instead of $1,000."):
+        return {"claim": text, "supported": True, "url": self.url, "quote": quote}
+
+    def test_copy_typo_in_claim_still_matches_the_draft(self):
+        text = "조직 계정 수수료가 6%인데, 시스템이 후원금과 수수료를 뒤바꿔 처리한 겁니다."
+        garbled = text.replace("꿔", "꬀")
+        self.assertEqual(evidence.match_in_draft(garbled, "앞 문장. " + text),
+                         evidence._normalize_text(text))
+        audit = {"all_claims_supported": True, "claims": [self.claim(garbled)]}
+        self.assertTrue(evidence.validate_claim_audit(audit, self.draft(text)))
+
+    def test_claims_that_differ_more_or_are_short_still_fail(self):
+        text = "조직 계정 수수료가 6%인데, 시스템이 후원금과 수수료를 뒤바꿔 처리한 겁니다."
+        self.assertIsNone(evidence.match_in_draft(text.replace("수수료", "수익금"), text))
+        self.assertIsNone(evidence.match_in_draft("60달러 지급됨", "61달러 지급됨"))
+
+    def test_number_missing_from_sources_is_listed(self):
+        found = evidence.unsourced_number_sentences(self.draft(self.right + " " + self.wrong))
+        self.assertEqual(found, [{"sentence": self.wrong, "numbers": ["940"]}])
+
+    def test_uncovered_computed_number_fails_the_audit(self):
+        draft = self.draft(self.wrong)
+        numbers = evidence.unsourced_number_sentences(draft)
+        # The auditor skipped the sentence as an inference: only the title was checked.
+        audit = {"all_claims_supported": True, "claims": [
+            self.claim("GitHub Sponsors 정산 오류", "They paid me $60 instead of $1,000.")]}
+        problems = []
+        self.assertFalse(evidence.validate_claim_audit(audit, draft, problems, number_sentences=numbers))
+        self.assertEqual(problems[-1]["audit_format"], "숫자 미확인")
+        # Checked explicitly (and judged supported) it passes the code check.
+        audit["claims"].append(self.claim("나머지 940달러를 자기 손에 쥐고 있었다고"))
+        self.assertTrue(evidence.validate_claim_audit(audit, draft, number_sentences=numbers))
+
+    def test_numbers_in_links_rounded_values_and_single_digits_are_not_listed(self):
+        source_draft = self.draft("https://example.com/2026/12/940 링크와 3가지 소식.")
+        self.assertEqual(evidence.unsourced_number_sentences(source_draft), [])
+        source_draft["sources"][0]["stars_per_day"] = 2900.6
+        source_draft["body"] = "하루 약 2,900개, 반올림하면 2,901개입니다."
+        self.assertEqual(evidence.unsourced_number_sentences(source_draft), [])
+
+    def test_audit_prompt_names_the_sentence_and_keeps_the_audit(self):
+        draft = self.draft(self.wrong)
+        checklist = {"팩트": True, "최신성": True, "공식출처": True, "중복충돌": True}
+        audit = {"all_claims_supported": True, "claims": [self.claim("GitHub Sponsors 정산 오류")]}
+        with mock.patch.object(daily, "_claude", return_value=json.dumps(audit)) as claude:
+            result = daily.fact_check_agent(draft, [], checklist=checklist)
+        self.assertIn(f"- {self.wrong} (원문에 없는 숫자: 940)", claude.call_args.args[0])
+        self.assertFalse(result["팩트"])
+        self.assertEqual(result["_audit"], audit)
+        self.assertNotIn("_audit", daily._brief(result))
+
+    def test_accusing_slang_in_title_or_heading_fails_code_check(self):
+        draft = self.draft("## 기부금을 수수료로 먹다\n\n" + self.right)
+        draft["title"] = "GitHub 기부금 먹튀 버그 외 4가지"
+        self.assertEqual(daily.find_accusing_slang(draft), ["금을 수수료로 먹다", "먹튀"])
+        self.assertIn("고의를 단정하는 속어", daily._code_check_problem(draft, "news"))
+        draft["title"] = "GitHub Sponsors 정산 오류 외 4가지"
+        draft["body"] = "## 일회성 후원금 정산 오류\n\n원문은 '먹튀'라는 표현을 쓰지 않습니다. " + self.url
+        self.assertEqual(daily.find_accusing_slang(draft), [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

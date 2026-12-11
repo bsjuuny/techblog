@@ -236,7 +236,8 @@ def evidence_sources(sources: list[dict]) -> list[dict]:
 
 
 def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None, *,
-                         required_claims: list[str] | None = None) -> bool:
+                         required_claims: list[str] | None = None,
+                         number_sentences: list[dict] | None = None) -> bool:
     """Fail closed on unsupported claims or fabricated quotes, even after checklist PASS.
 
     The model assesses coverage and semantic entailment; code verifies the quoted evidence
@@ -313,7 +314,7 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
             continue  # already reported above
         problem = _claim_problem(claim, text, documents)
         if not problem:
-            passed.append(_normalize_text(claim["claim"]))
+            passed.append(match_in_draft(claim["claim"], text) or _normalize_text(claim["claim"]))
         else:
             grounded = False
             snippet = str(claim.get("claim", ""))[:60] if isinstance(claim, dict) else ""
@@ -336,6 +337,14 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
         if not _claim_covered(required, passed):
             print(f"[DAILY_POST]   근거 감사 탈락(재감사가 지적된 문장을 다루지 않음): {required[:60]}")
             problems.append({"claim": required, "reason": "재감사에서 근거를 다시 확인하지 못함"})
+            grounded = False
+    for item in number_sentences or []:
+        if not numbers_checked(item, passed):
+            print(f"[DAILY_POST]   근거 감사 탈락(원문에 없는 숫자를 확인하지 않음 {item['numbers']}): "
+                  f"{item['sentence'][:60]}")
+            problems.append({"claim": item["sentence"],
+                             "reason": f"원문에 없는 숫자({', '.join(item['numbers'])})의 근거를 감사가 확인하지 않음",
+                             "audit_format": "숫자 미확인"})
             grounded = False
     return grounded
 
@@ -361,6 +370,91 @@ def _claim_covered(required: str, passed: list[str]) -> bool:
     return all(c or ch.isspace() for ch, c in zip(target, covered))
 
 
+# A copied claim may differ from the draft by this many replaced characters (one per 30).
+MAX_COPY_TYPOS = 2
+
+
+def match_in_draft(statement: str, text: str) -> str | None:
+    """The draft's own (normalized) text for an auditor claim, or None if it isn't there.
+
+    The auditor sometimes garbles a character while copying a sentence: on 2026-12-11 "뒤바꿔"
+    came back as "뒤바\\uab00", so a correct first draft was rejected as "초안에 없는 주장" and a
+    wrong second draft was published. Same-length windows with at most MAX_COPY_TYPOS replaced
+    characters (and no more than one per 30) still count; the draft's text is returned so
+    coverage checks use what was actually written."""
+    target, haystack = _normalize_text(statement), _normalize_text(text)
+    if not target:
+        return None
+    if target in haystack:
+        return target
+    allowed = min(MAX_COPY_TYPOS, len(target) // 30)
+    if allowed == 0:
+        return None
+    n = len(target)
+    # A window with <= `allowed` substitutions shares an exact run of at least
+    # n // (allowed + 1) characters with the claim, at the same offset; anchor on those runs.
+    piece = n // (allowed + 1)
+    starts: set[int] = set()
+    for offset in range(0, n - piece + 1, piece):
+        anchor = target[offset:offset + piece]
+        pos = haystack.find(anchor)
+        while pos >= 0:
+            if 0 <= pos - offset <= len(haystack) - n:
+                starts.add(pos - offset)
+            pos = haystack.find(anchor, pos + 1)
+    for start in sorted(starts):
+        window = haystack[start:start + n]
+        if sum(a != b for a, b in zip(window, target)) <= allowed:
+            return window
+    return None
+
+
+_NUMBER = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|(?<![\d.,])\d{2,}(?:\.\d+)?(?![\d,])")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _digits(value: str) -> str:
+    return value.replace(",", "")
+
+
+def unsourced_number_sentences(draft: dict, *, limit: int = 12) -> list[dict]:
+    """Title/summary/body sentences holding a number (two digits or more) that no fetched
+    source contains, as {"sentence", "numbers"}. Those are computed or invented values:
+    2026-12-11 "940달러를 자기 손에 쥐고 있었다" (1,000 − 60, with the wrong meaning) passed
+    because the auditor treated it as an inference and left it out of its claims. The audit
+    must check each such number (see numbers_checked)."""
+    corpus = []
+    for source in draft.get("sources", []):
+        corpus.append(json.dumps({k: v for k, v in source.items() if k != "evidence"},
+                                 ensure_ascii=False))
+        corpus.extend(e.get("text") or "" for e in source.get("evidence", []))
+    known: set[str] = set()
+    for m in _NUMBER.finditer(_digits("\n".join(corpus))):
+        known.add(m.group())
+        if "." in m.group():
+            # "stars_per_day": 2900.6 is written as "약 2,900개" or "2,901개".
+            known.update({m.group().split(".")[0], str(round(float(m.group())))})
+    found: list[dict] = []
+    for key in ("title", "summary", "body"):
+        for sentence in _SENTENCE_SPLIT.split(draft.get(key) or ""):
+            sentence = re.sub(r"^\s*(?:#{1,6}|[-*+]|\d+\.|>)\s+", "", sentence).strip()
+            plain = re.sub(r"https?://[^\s)]+", "", _MD_LINK.sub(r"\1", sentence))
+            if not plain.strip() or any(c in plain for c in "|`"):
+                continue
+            missing = sorted({_digits(m.group()) for m in _NUMBER.finditer(plain)} - known)
+            if missing and all(f["sentence"] != sentence for f in found):
+                found.append({"sentence": sentence, "numbers": missing})
+    return found[:limit]
+
+
+def numbers_checked(item: dict, passed: list[str]) -> bool:
+    """Each listed number sits in a passed claim (at least MIN_ELIDED_PART characters) taken
+    from this very sentence, so the auditor quoted the source facts it was computed from."""
+    sentence = _normalize_text(item["sentence"])
+    spans = [p for p in passed if len(p) >= MIN_ELIDED_PART and p in sentence]
+    return all(any(n in _digits(p) for p in spans) for n in item["numbers"])
+
+
 # Failures of the auditor's own citation, not of the draft sentence.
 AUDIT_FORMAT_PROBLEMS = {"원문에 없는 발췌", "수집하지 않은 URL", "필드 누락", "초안에 없는 주장"}
 
@@ -373,7 +467,7 @@ def _claim_problem(claim, text: str, documents: dict[str, str]) -> str:
         return "필드 누락"
     # The auditor copies draft sentences with the same small differences as quotes (dropped
     # backticks etc.); a revised draft failed on that alone (2026-10-25).
-    if _normalize_text(statement) not in _normalize_text(text):
+    if match_in_draft(statement, text) is None:
         return "초안에 없는 주장"
     if url not in documents:
         return "수집하지 않은 URL"

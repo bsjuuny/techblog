@@ -783,6 +783,17 @@ class ReviseStepTests(unittest.TestCase):
                          (1, "고쳐 쓴 뒤 팩트·근거 감사", "지어낸 수치"))
         self.assertEqual(entry["subjects"], ["a"])
 
+    def test_passing_draft_is_saved_with_its_review(self) -> None:
+        # 2026-12-11: why the published "940" sentence passed could not be seen afterwards.
+        result, _revise = self.run_attempts([dict(self.PASS, _audit={"claims": ["c"]})])
+        self.assertIsNotNone(result)
+        folder = Path(self.usage_dir.name) / "daily-post-passed"
+        [saved] = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")]
+        self.assertEqual(saved["stage"], "통과")
+        self.assertEqual(saved["review"]["fact"]["_audit"], {"claims": ["c"]})
+        self.assertEqual(saved["review"]["quality"]["차별성"], 90)
+        self.assertEqual(self.saved_rejections(), [])
+
     def test_quality_rejection_saves_draft_with_scores(self) -> None:
         daily._attempt_log.clear()
         low = {**self.QUALITY, "차별성": 10}

@@ -51,10 +51,10 @@ from dotenv import load_dotenv
 # 테스트가 `from scripts import generate_daily_post`로 임포트하기도 한다. 두 경우에
 # sys.path 기준이 달라서 형제 모듈 임포트 경로도 달라진다.
 try:
-    from scripts.source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
+    from scripts.source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, unsourced_number_sentences, EVIDENCE_RULE, validate_claim_audit)
     from scripts.post_meta import clean_excerpt, derive_excerpt, normalize_headings
 except ModuleNotFoundError:  # 스크립트로 직접 실행될 때
-    from source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, EVIDENCE_RULE, validate_claim_audit)
+    from source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, unsourced_number_sentences, EVIDENCE_RULE, validate_claim_audit)
     from post_meta import clean_excerpt, derive_excerpt, normalize_headings
 
 if sys.stdout is not None:
@@ -207,6 +207,9 @@ STRUCTURE_GUIDE = (
 # 제목 지시는 유형마다 다르므로(브리핑은 여러 소식을 묶었다는 게 드러나야 하는 등)
 # 각 프롬프트에 그대로 두고, 공통인 요약문 규칙만 여기 둔다.
 SUMMARY_OUTPUT_RULE = (
+    # 2026-12-11 news 제목 "GitHub 기부금 먹튀 버그" — 원문·GitHub 설명은 정산 오류였다.
+    "- 제목·요약·소제목에 '먹튀', '먹다', '삼켰다', '꿀꺽'처럼 누군가 일부러 돈을 가져갔다고 "
+    "단정하는 속어를 쓰지 마세요. 원문이 오류·버그라고 하면 그 말 그대로 쓰세요.\n"
     "- TITLE 줄 다음 줄에 'SUMMARY: '로 시작하는 한 줄 요약을 쓰세요. 이 글이 어떤 질문에 "
     "답하는지 60~120자 1~2문장으로 쓰고, 제목 문구를 그대로 반복하지 마세요. 본문에서 "
     "실제로 다룬 내용만 쓰고 링크·따옴표·줄바꿈은 넣지 마세요.\n"
@@ -1105,13 +1108,31 @@ def fact_check_agent(draft: dict[str, Any], recent_titles: list[str], *,
             "포함하고(나눠도 됨), 원문을 글자 그대로 다시 인용하세요. 근거를 찾지 못하면 supported=false로 두세요.\n"
             + "\n".join(f"- {c}" for c in required_claims)
         )
+    number_sentences = unsourced_number_sentences(draft)
+    if number_sentences:
+        # 2026-12-11: "940달러를 자기 손에 쥐고 있었다"(1,000−60 계산, 의미도 틀림)가 추론 문장으로
+        # 빠져 감사 없이 발행됐다. 원문에 그대로 없는 숫자가 든 문장은 반드시 감사한다.
+        audit_prompt += (
+            "\n\n아래 문장들의 숫자는 원문에 그대로 나오지 않습니다(계산·환산했거나 지어낸 값). "
+            "추론 문장이라도 판정에서 빼지 말고, 숫자가 든 부분을 반드시 claims에 넣으세요. "
+            "계산 값이면 계산에 쓴 원문 수치를 quote로 인용하고, 계산이 맞는지와 그 숫자를 설명하는 "
+            "말(누가 얼마를 내고·받고·가져갔는지, 무엇의 몇 %인지)이 원문과 같은 뜻인지 확인하세요. "
+            "뜻이 다르거나 근거를 못 찾으면 supported=false입니다.\n"
+            + "\n".join(f"- {s['sentence']} (원문에 없는 숫자: {', '.join(s['numbers'])})"
+                        for s in number_sentences)
+        )
     problems: list[dict[str, str]] = []
+    audit: Any = None
     try:
         audit = _parse_json_object(_claude(audit_prompt, effort="medium", max_tokens=AUDIT_MAX_TOKENS))
-        grounded = validate_claim_audit(audit, draft, problems, required_claims=required_claims)
+        grounded = validate_claim_audit(audit, draft, problems, required_claims=required_claims,
+                                        number_sentences=number_sentences)
     except (ValueError, TypeError, KeyError) as e:
         print(f"[DAILY_POST]   근거 감사 응답 처리 실패: {type(e).__name__}: {e}")
         grounded = False
+    # Kept with the saved draft (passed or rejected) so a verdict can be checked later; the
+    # passing audit of 2026-12-11 news was not kept, so why "940" passed could not be seen.
+    result["_audit"] = audit
     result["근거검증"] = grounded
     result["_checklist"] = checklist_result
     if not grounded:
@@ -1243,7 +1264,8 @@ def quality_check_agent(draft: dict[str, Any], content_type: str) -> dict[str, A
         f"{search_intent_criterion}"
         "- 반복제거: 같은 표현/문장이 불필요하게 반복되면 FAIL\n"
         "- 제목/CTR: 무엇을 다루는 글인지 구체적으로 드러내 클릭할 이유가 분명하면 높은 "
-        "점수. 자극적·과장된 표현이 없다는 이유로 감점하지 말고, 반대로 낚시성 제목이면 감점\n"
+        "점수. 자극적·과장된 표현이 없다는 이유로 감점하지 말고, 반대로 낚시성 제목이나 "
+        "원문보다 나쁜 의도를 단정하는 제목(오류를 '먹튀'로 부르는 식)이면 크게 감점\n"
         "- 네이버SEO: 키워드 배치, 문단 길이, 소제목 구조가 네이버 검색에 적합하면 높은 점수\n"
         "- 모바일UX: 문단이 짧고 스캔하기 쉬우면 높은 점수\n"
         "- 차별성: 뻔한 일반론이 아니라 구체적 관점이 있고, 확인되지 않은 부분을 솔직히 "
@@ -1492,25 +1514,45 @@ def _reject(draft: dict[str, Any], content_type: str, attempt: int, stage: str,
 
 
 def _save_rejected_draft(draft: dict[str, Any], content_type: str, problem: str, *,
-                         stage: str = "코드 검사", review: Optional[dict[str, Any]] = None) -> None:
+                         stage: str = "코드 검사", review: Optional[dict[str, Any]] = None,
+                         folder: str = "daily-post-rejected") -> None:
     """떨어진 초안을 .git/ 아래에 남긴다(작업 트리 밖이라 다음 실행을 막지 않음).
     2026-11-28 Radar 가 출력 1천 토큰짜리 초안으로 "본문 출처 인용 누락"을 두 번 냈는데
     초안이 없어 원인을 볼 수 없었다. 2026-12-07부터 팩트·근거 감사·품질에서 떨어진 초안도
     지적 내용(review)과 함께 남긴다 — "지어냈다" 판정이 맞았는지 초안 없이는 확인할 수 없었다.
-    최근 REJECTED_KEEP 개만 둔다."""
+    통과한 초안도 감사 결과와 함께 folder="daily-post-passed" 에 남긴다(2026-12-11 news 의
+    "940달러" 문장이 왜 통과했는지 볼 수 없었다). 폴더마다 최근 REJECTED_KEEP 개만 둔다."""
     try:
-        out = _USAGE_DIR / "daily-post-rejected"
+        out = _USAGE_DIR / folder
         out.mkdir(parents=True, exist_ok=True)
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path = out / f"{stamp}-{content_type}.json"
         path.write_text(json.dumps({"stage": stage, "problem": problem, "content_type": content_type,
                                     "review": review or {}, "draft": draft},
                                    ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-        print(f"[DAILY_POST]   탈락 초안 저장: {path.name} (본문 {len(draft.get('body') or '')}자)")
+        label = "통과 초안·감사 저장" if stage == "통과" else "탈락 초안 저장"
+        print(f"[DAILY_POST]   {label}: {path.name} (본문 {len(draft.get('body') or '')}자)")
         for old in sorted(out.glob("*.json"))[:-REJECTED_KEEP]:
             old.unlink(missing_ok=True)
     except (OSError, TypeError, ValueError) as e:
         print(f"[DAILY_POST]   탈락 초안 저장 실패(무시): {e}")
+
+
+def _brief(result: dict[str, Any]) -> dict[str, Any]:
+    """Review result for the log, without the full audit (it is saved with the draft)."""
+    return {k: v for k, v in result.items() if k != "_audit"}
+
+
+# Slang that accuses someone of taking money on purpose. 2026-12-11 news titled a billing bug
+# "GitHub 기부금 먹튀 버그"; GitHub's own account was a settlement error. Checked in the title,
+# summary and headings, where a reader takes it as the post's verdict.
+_ACCUSING_SLANG = re.compile(r"먹튀|떼먹|삥땅|꿀꺽|날강도|(?:돈|금|달러|수수료)[^\n.]{0,15}?(?:먹다|먹었|먹은|먹고|삼켰|삼킨|삼키)")
+
+
+def find_accusing_slang(draft: dict[str, Any]) -> list[str]:
+    lines = [draft.get("title") or "", draft.get("summary") or ""]
+    lines += [l for l in (draft.get("body") or "").splitlines() if l.lstrip().startswith("#")]
+    return sorted({m.group() for l in lines for m in _ACCUSING_SLANG.finditer(l)})
 
 
 def _code_check_problem(draft: dict[str, Any], content_type: str) -> str:
@@ -1520,6 +1562,9 @@ def _code_check_problem(draft: dict[str, Any], content_type: str) -> str:
     ok, invented = validate_links("\n".join(draft.get(k, "") for k in ("title", "summary", "body")), allowed_urls)
     if not ok:
         return f"링크 검증 실패(지어낸 링크로 판단): {invented}"
+    slang = find_accusing_slang(draft)
+    if slang:
+        return f"제목·소제목에 고의를 단정하는 속어: {slang}"
     stray_hanja = find_stray_hanja(draft["body"])
     if stray_hanja:
         return f"한자 오염 감지: {stray_hanja}"
@@ -1551,8 +1596,9 @@ def _revise_and_recheck(draft: dict[str, Any], fact_result: dict[str, Any], cont
     # 형식만 틀린 문장도 다음 감사에서 반드시 다시 근거를 확인받아야 한다. 안 그러면 새 감사가
     # 그 문장을 빠뜨리는 것만으로 풀려난다(Codex 리뷰). 단 감사 모델이 초안에 없는 문장을 지어낸
     # 경우는 초안 문장이 아니라서 요구할 수 없다(요구하면 반드시 실패해 감사 호출만 낭비).
+    # 원문에 없는 숫자 문장은 매 감사가 다시 계산해 요구하므로 여기서 따로 넘기지 않는다.
     format_problems = [p for p in problems if p.get("audit_format")
-                       and p["audit_format"] != "초안에 없는 주장"]
+                       and p["audit_format"] not in ("초안에 없는 주장", "숫자 미확인")]
     if not all(p["claim"].strip() for p in format_problems):
         return None  # 어떤 문장인지 모르면 다음 감사가 그 문장을 다시 다뤘는지 확인할 수 없다
     required = [p["claim"] for p in format_problems]
@@ -1563,7 +1609,7 @@ def _revise_and_recheck(draft: dict[str, Any], fact_result: dict[str, Any], cont
         print(f"[DAILY_POST]   인용 형식 문제 {len(problems)}건뿐 — 초안은 그대로 두고 감사만 다시")
         result = fact_check_agent(draft, recent_titles, checklist=fact_result["_checklist"],
                                   required_claims=required)
-        print(f"[DAILY_POST]   재감사 결과: {result}")
+        print(f"[DAILY_POST]   재감사 결과: {_brief(result)}")
         return draft, result
     else:
         print(f"[DAILY_POST]   지적된 {len(content_problems)}건만 고쳐 쓰기")
@@ -1580,7 +1626,7 @@ def _revise_and_recheck(draft: dict[str, Any], fact_result: dict[str, Any], cont
             _save_rejected_draft(revised, content_type, problem, stage="고쳐 쓴 뒤 코드 검사")
             return None
     result = fact_check_agent(revised, recent_titles, required_claims=required or None)
-    print(f"[DAILY_POST]   고쳐 쓴 초안 팩트 검증: {result}")
+    print(f"[DAILY_POST]   고쳐 쓴 초안 팩트 검증: {_brief(result)}")
     return revised, result
 
 
@@ -1629,7 +1675,7 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
         draft["sources"] = subjects
         try:
             fact_result = fact_check_agent(draft, recent_titles)
-            print(f"[DAILY_POST]   팩트 검증: {fact_result}")
+            print(f"[DAILY_POST]   팩트 검증: {_brief(fact_result)}")
             if not _fact_pass(fact_result):
                 print(f"[DAILY_POST]   팩트 검증 실패: {fact_result.get('_reason')}")
                 revised = _revise_and_recheck(draft, fact_result, content_type, recent_titles)
@@ -1660,6 +1706,8 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
             _reject(draft, content_type, attempt, "품질", quality_result)
             continue
 
+        _save_rejected_draft(draft, content_type, "", stage="통과", folder="daily-post-passed",
+                             review={"fact": fact_result, "quality": quality_result})
         _note_attempt(content_type, attempt, "통과", "", draft)
         return draft
 
