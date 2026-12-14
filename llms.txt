@@ -17,18 +17,26 @@ sitemap: false
 
 ## 운영자
 
-- 한 줄 소개: 풀스택 개발자 백승준 — React·TypeScript Frontend 중심, Java·Spring Boot 백엔드 기능 개발 참여 경험
+- 한 줄 소개: 백승준(David Baek) — 2009년부터의 엔터프라이즈 웹 개발 경험, React·TypeScript 중심 전문성, Java·Spring Boot 백엔드 기능 개발 참여 및 독립 AI 제품 개발
 - 이름: {{ site.author.name }} ({{ site.author.alternate_names | join: ', ' }})
 - 직무: {{ site.author.bio }}
 - 주요 기술: {{ site.author.knows_about | join: ', ' }}
 - 경력·프로젝트(이력서): {{ '/about/' | absolute_url }}
-- English profile: {{ '/about/#english-profile' | absolute_url }} — Baek Seungjun (David Baek), Senior Frontend Engineer & Full-Stack Web Developer, South Korea
+- English profile: {{ '/about/#english-profile' | absolute_url }} — Baek Seungjun (David Baek), {{ site.author.job_title }}, South Korea
 - GitHub: {{ site.social.links | join: ', ' }}
+
+## 대표 개인 프로젝트
+
+{% for project in site.data.featured_projects -%}
+- {{ project.name }} — {{ project.status }}. {{ project.summary }}{% if project.repo %} GitHub: {{ project.repo }}{% endif %}
+{% endfor %}
+
+- 프로젝트 전체: {{ '/projects/' | absolute_url }}
+- 개발 원칙: Discover. Build. Verify. Improve.
 
 ## 이 블로그에 대해
 
-프론트엔드 엔지니어링(React, TypeScript, 웹 표준, 엔터프라이즈 UI)과 개인 프로젝트의
-설계·운영 기록을 남기는 기술 블로그입니다. 글은 두 종류입니다.
+프론트엔드 엔지니어링(React, TypeScript, 웹 표준, 엔터프라이즈 UI), AI 에이전트 협업, 독립 제품 및 개념 검증 프로젝트의 설계·운영 기록을 남기는 기술 블로그 및 포트폴리오입니다. 프로젝트 상태와 제한은 소개 페이지에 표시합니다. 글은 두 종류입니다.
 
 1. 사람이 직접 쓴 글: 실무에서 겪은 문제와 해결 과정, 프로젝트 아키텍처 기록.
 2. 자동 생성 글: 매일 정해진 시각에 공개 API(GitHub Search API, Hacker News API)와

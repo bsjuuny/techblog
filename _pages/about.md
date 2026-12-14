@@ -1,31 +1,53 @@
 ---
 permalink: /about/
-title: "풀스택 개발자 백승준 &#124; David Baek Dev Notes"
+title: "백승준 (David Baek) 소개 · 경력"
 # 공유·검색 카드 이미지는 사이트 기본 이미지 대신 프로필 그림을 쓴다(테마 seo.html 이 header.og_image 를 og:image 로 사용, 화면 머리 이미지는 생기지 않음).
 header:
   og_image: /assets/images/profile.png
-  og_image_alt: "풀스택 개발자 백승준 프로필 그림"
-description: "풀스택 개발자 백승준(Baek Seungjun, David Baek)은 React·TypeScript 중심의 Senior Frontend Engineer로, Java·Spring Boot 백엔드 기능 개발에 참여한 경험을 갖추고 있습니다. 2009년부터 금융·제조·엔터프라이즈 웹 애플리케이션을 개발·운영했습니다."
+  og_image_alt: "백승준 (David Baek) 프로필 그림"
+description: "백승준(Baek Seungjun, David Baek)은 Senior Software Engineer & Independent AI Product Builder입니다. 2009년부터 React·TypeScript 중심의 엔터프라이즈 웹 개발·운영 경력과 백엔드 기능 개발 참여 경험을 기반으로 AI 협업과 독립 제품 개발을 진행합니다."
 search: true
-last_modified_at: 2026-11-17T00:00:00+09:00
-toc: true
-toc_sticky: true
+last_modified_at: 2026-12-15T00:00:00+09:00
+toc: false
 author_profile: false
 classes: wide portfolio-page
 ---
 
-<p class="page-kicker">ABOUT</p>
-
 <p class="about-identity"><strong>백승준 | Baek Seungjun (David Baek)</strong><br>
-Senior Frontend Engineer · 풀스택 개발자 (Full-Stack Web Developer)<br>
-React · TypeScript · Java · Spring Boot · Enterprise Web Applications<br>
+{{ site.author.job_title | escape }}<br>
+React · TypeScript · Enterprise Web Applications · AI Orchestration · Product Development<br>
 <a href="#english-profile" hreflang="en" lang="en">English profile</a> · <a href="https://github.com/bsjuuny" rel="me">GitHub: bsjuuny</a></p>
+<nav class="inline-links brand-page-nav" aria-label="소개 페이지 섹션">
+  <a href="#independent-ai-product-builder">독립 제품 개발</a>
+  <a href="#ai-engineering">AI 개발 원칙</a>
+  <a href="#core-expertise">핵심 전문성</a>
+  <a href="#tech-stack">기술 스택</a>
+  <a href="#selected-projects">고객사 프로젝트</a>
+  <a href="#career-timeline">전체 경력</a>
+  <a href="#education">학력</a>
+  <a href="#certifications">자격증</a>
+  <a href="#english-profile" lang="en">English</a>
+</nav>
 
-풀스택 개발자 백승준은 2009년부터 웹 애플리케이션 개발에 참여해 왔으며, React·TypeScript 중심의 Frontend Engineering과 Java·Spring Boot 기반 백엔드 기능 개발 참여 경험을 갖고 있습니다. 금융, 제조, 엔터프라이즈 환경에서 웹 애플리케이션을 개발하고 운영했으며, 웹 접근성, 반응형 UI, 재사용 가능한 컴포넌트 설계, API 연동과 운영 품질 개선에 중점을 둡니다.
+소프트웨어 엔지니어 백승준은 2009년부터 웹 애플리케이션 개발에 참여해 왔으며, React·TypeScript 중심의 Frontend Engineering과 Java·Spring Boot 기반 백엔드 기능 개발 참여 경험을 갖고 있습니다. 금융, 제조, 엔터프라이즈 환경에서 웹 애플리케이션을 개발하고 운영했으며, 웹 접근성, 반응형 UI, 재사용 가능한 컴포넌트 설계, API 연동과 운영 품질 개선에 중점을 둡니다.
 
-16년 이상 Web/UI 개발을 수행하며 Web Standards와 퍼블리싱에서 JavaScript UI, SPA, Vue, Angular, React 기반 Enterprise Frontend로 업무 영역을 확장해 왔습니다.
+2009년부터 Web/UI 개발을 수행하며 Web Standards와 퍼블리싱에서 JavaScript UI, SPA, Vue, Angular, React 기반 Enterprise Frontend로 업무 영역을 확장해 왔습니다.
 
 최근에는 자동차, 금융, 보험, 전자 분야에서 React 기반 신규 개발과 운영·개선을 수행했습니다. 핵심 전문성은 **React·TypeScript 기반 Frontend**이며, 현대자동차 개인정보 정비 데이터 반출 플랫폼(고객사 현대오토에버)에서는 React UI와 함께 Spring Boot·PostgreSQL 기반 백엔드 기능 개발에 참여했습니다. 백엔드는 기능 개발 참여 범위로, 전체 백엔드 아키텍처 설계·총괄을 맡은 것은 아닙니다.
+
+## Independent AI Product Builder
+
+실무에서 얻은 요구사항 분석, 시스템 통합, 운영 품질 관리 경험을 바탕으로 개인 제품을 개발합니다. AI 에이전트 협업과 자동화, 공공데이터 기반 생활 서비스, 교육 기술 및 개인정보 보호 기술의 개념 검증을 탐색하고 있습니다. 개인 프로젝트는 고객사 프로젝트와 별도로 구분하며, 사업체나 상용 제품의 성과를 뜻하지 않습니다.
+
+[대표 개인 프로젝트 보기]({{ '/projects/#featured-projects' | relative_url }}){: .btn .btn--primary}
+
+## AI Engineering
+{: #ai-engineering}
+
+- **Discover:** 사람이 문제와 요구사항을 정의하고 중요한 결정을 내립니다.
+- **Build:** Claude Code, Codex 등 AI 도구를 명확한 역할과 작업 범위로 협업시킵니다.
+- **Verify:** 빌드·테스트·린트·타입 검사와 가능한 범위의 독립 리뷰를 근거로 검증합니다.
+- **Improve:** 검증 결과와 한계를 기록하고, 프로토타입·테스트된 기능·실제 운영을 구분합니다.
 
 ## Professional Summary
 
@@ -159,11 +181,11 @@ Web Standards·퍼블리싱 경험을 바탕으로 jQuery, Vue, Angular, React �
 
 <div lang="en" markdown="1">
 
-**Baek Seungjun (백승준), also known as David Baek** — Senior Frontend Engineer & Full-Stack Web Developer based in South Korea.
+**Baek Seungjun (백승준), also known as David Baek** — {{ site.author.job_title }} based in South Korea.
 
 ### Professional Background
 
-I have been building web applications since 2009. Over more than 16 years my work has grown from web standards and UI publishing, through JavaScript UI and single-page applications with Vue and Angular, to React-based enterprise frontend development. Most of my recent work has been for automotive, banking, insurance, and electronics companies, where I have both built new features and kept long-running services stable in production.
+I have been building web applications since 2009. My work has grown from web standards and UI publishing, through JavaScript UI and single-page applications with Vue and Angular, to React-based enterprise frontend development. Most of my recent work has been for automotive, banking, insurance, and electronics companies, where I have both built new features and kept long-running services stable in production.
 
 ### Core Technical Expertise
 
@@ -195,11 +217,15 @@ Details for each project are in [Selected Projects](#selected-projects) above an
 
 ### Technical Writing
 
-I write [David Baek Dev Notes]({{ '/' | relative_url }}), a Korean-language blog on frontend architecture, UI engineering, and production troubleshooting. Some posts are generated automatically from public data and are labeled as such at the top of each post; those are not presented as personal work history.
+I write [David Baek Dev Notes]({{ '/' | relative_url }}), a Korean-language blog on frontend architecture, UI engineering, production troubleshooting and AI-assisted product development. Some posts are generated automatically from public data and are labeled as such at the top of each post; those are not presented as personal work history.
 
 ### GitHub Projects
 
-My personal projects are on GitHub at [github.com/bsjuuny](https://github.com/bsjuuny), including an HR policy search assistant ([hr-chatbot](https://github.com/bsjuuny/hr-chatbot)), a shared rulebook for coordinating AI coding agents ([harness-history](https://github.com/bsjuuny/harness-history)), and a CLI that routes coding tasks between AI tools ([portable-ai-dispatcher](https://github.com/bsjuuny/portable-ai-dispatcher)). These are personal projects, not commercial products.
+<span id="independent-ai-product-development"></span>
+
+My independent work explores human-led AI-assisted development, multi-agent orchestration, software quality verification, and practical products for everyday life. I distinguish prototypes, verified features and deployed services, rather than treating AI-generated output as evidence of completion.
+
+Selected projects include [AI Dispatcher](https://github.com/bsjuuny/ai-dispatcher), [Kids-Yeyak](https://github.com/bsjuuny/kids-yeyak), [YourPick](https://github.com/bsjuuny/yourpick), [NULVERIQ](https://github.com/bsjuuny/nulveriq), [BizRadar](https://github.com/bsjuuny/bizradar), and [Today Signal](https://github.com/bsjuuny/today-signal). The [Projects page]({{ '/projects/#featured-projects' | relative_url }}) describes their scope, current development stages, and limitations. I also explore HR document search through [HR Chatbot](https://github.com/bsjuuny/hr-chatbot) and related coordination tooling through [Portable AI Dispatcher](https://github.com/bsjuuny/portable-ai-dispatcher).
 
 </div>
 

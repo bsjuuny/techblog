@@ -1496,3 +1496,94 @@ summary:focus-visible {
     gap: 0.4rem;
   }
 }
+
+/* Personal brand: keep the existing theme, navigation and article styles. */
+.brand-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: clamp(1.5rem, 5vw, 4rem);
+  padding: clamp(2rem, 5vw, 4rem) 0 clamp(2.5rem, 5vw, 4rem);
+}
+
+.brand-hero h1 {
+  max-width: none;
+  font-size: clamp(2.5rem, 6vw, 4.6rem);
+  overflow-wrap: anywhere;
+}
+
+.brand-hero h1 span {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 0.36em;
+  letter-spacing: -0.02em;
+  color: var(--portfolio-muted);
+}
+
+.brand-hero .portfolio-lead {
+  max-width: none;
+  font-size: clamp(1.05rem, 2vw, 1.45rem);
+  line-height: 1.35;
+}
+
+.brand-hero .portfolio-intro {
+  margin-top: 1rem;
+}
+
+.brand-hero__portrait {
+  display: block;
+  width: clamp(7rem, 14vw, 11.25rem);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  object-fit: cover;
+}
+
+.brand-mantra {
+  margin: 1.15rem 0 0;
+  color: var(--portfolio-blue);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.brand-page-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+  margin: 1.1rem 0 1.5rem;
+  padding: 0.8rem 0;
+  border-block: 1px solid var(--border-color);
+  font-size: 0.88rem;
+}
+
+.brand-page-nav a {
+  font-weight: 600;
+}
+
+.brand-section-link {
+  margin: 1.25rem 0 0;
+}
+
+.featured-project-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.featured-project-card .featured-project-status {
+  margin: 0 0 0.9rem;
+  color: var(--portfolio-blue);
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+@media (max-width: 48rem) {
+  .brand-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .brand-hero__portrait {
+    grid-row: 1;
+    width: 5.5rem;
+  }
+}

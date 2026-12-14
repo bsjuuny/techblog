@@ -1,22 +1,39 @@
 ---
 permalink: /projects/
 title: "Projects"
-description: "직접 개발·운영하는 Web 서비스와 React, AEM, Vue, Angular 기반 주요 실무 프로젝트"
+description: "AI 에이전트 협업, 독립 제품 개발, 공공데이터, 보안 연구 및 React·AEM 기반 주요 실무 프로젝트"
 search: true
-last_modified_at: 2026-10-30T00:00:00+09:00
-toc: true
-toc_sticky: true
+last_modified_at: 2026-12-15T00:00:00+09:00
+toc: false
 author_profile: false
 classes: wide portfolio-page
 ---
 
-<p class="page-kicker">SELECTED WORK</p>
+독립적으로 개발한 제품과 엔터프라이즈 실무 프로젝트를 구분해 정리했습니다. 대표 프로젝트는 개발 단계와 검증 범위에 맞춰 소개하며, 상용 서비스나 외부 보안 감사를 받은 제품으로 과장하지 않습니다.
 
-직접 개발하고 Cafe24에서 운영하는 개인 서비스와 실무에서 수행한 주요 프로젝트를 구분해 정리했습니다. 운영 서비스는 2026년 8월 16일(이후 추가된 5개 서비스는 9월 19일, 몽글 배움월드는 10월 30일) 공개 URL의 응답과 화면을 직접 확인했으며, 실무 프로젝트는 원본 경력 자료에서 확인 가능한 범위만 포함했습니다.
+<nav class="inline-links brand-page-nav" aria-label="프로젝트 페이지 섹션">
+  <a href="#featured-projects">대표 프로젝트</a>
+  <a href="#live-projects">공개 서비스</a>
+  <a href="#open-source-tools">오픈소스 도구</a>
+  <a href="#selected-client-work">고객사 프로젝트</a>
+</nav>
+
+## Featured Projects
+{: #featured-projects}
+
+<div class="project-grid">
+{% for project in site.data.featured_projects %}
+  {% include featured-project-card.html project=project %}
+{% endfor %}
+</div>
+
+공개 서비스 표기는 공개 URL이 있는 프로젝트를 뜻하며 현재 정상 동작까지 보증하지 않습니다.
+
+<hr class="section-divider">
 
 ## Live Projects
 
-현재 공개 URL에서 동작을 확인할 수 있는 Web 서비스입니다.
+기존에 공개한 웹 서비스와 봇 모음입니다. 2026년 8월 16일, 9월 19일, 10월 30일 당시 URL 응답과 화면을 확인한 기록이 있으며, 이번 개편에서는 현재 운영 상태를 재확인하지 않았습니다.
 
 <div class="project-grid live-project-grid">
 {% for project in site.data.live_projects %}
@@ -24,7 +41,7 @@ classes: wide portfolio-page
     {% if project.image %}
     <img class="project-card__thumb" src="{{ project.image | relative_url }}" alt="{{ project.name }} 미리보기" loading="lazy">
     {% endif %}
-    <p class="project-meta">{{ project.category }} · LIVE</p>
+    <p class="project-meta">{{ project.category }} · 공개 링크</p>
     <h3>{{ project.name }}</h3>
     <p>{{ project.summary }}</p>
     <ul class="tag-list" aria-label="{{ project.name }} 기술 스택">
@@ -52,7 +69,7 @@ classes: wide portfolio-page
 
 ## Open Source Tools
 
-배포된 웹 서비스는 아니지만, GitHub에 공개해 직접 사용하고 있는 CLI/개발 도구입니다.
+GitHub에 공개한 추가 CLI 및 개발 도구입니다. 대표 AI Dispatcher와 아래 Portable AI Dispatcher는 서로 다른 저장소입니다.
 
 <div class="project-grid">
 {% for project in site.data.open_source %}

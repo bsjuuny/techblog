@@ -24,6 +24,8 @@ REQUIRED = [
     "_posts/2026-08-15-responsive-web-production-checklist.md",
     "_posts/2026-08-15-ai-generated-frontend-code-review-checklist.md",
     "_data/navigation.yml",
+    "_data/featured_projects.yml",
+    "_includes/featured-project-card.html",
     "_data/projects.yml",
     "_data/career.yml",
     "_data/skills.yml",

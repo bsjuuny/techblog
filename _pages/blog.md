@@ -1,7 +1,7 @@
 ---
 permalink: /blog/
 title: "Tech Notes"
-description: "Frontend 개발과 AI 도구 활용 과정에서 마주친 문제를 맥락, 선택, 구현, 검증의 흐름으로 정리하는 기술 블로그"
+description: "Frontend·Enterprise 개발, AI 협업 및 독립 제품 개발 과정에서 마주친 문제를 맥락, 선택, 구현, 검증의 흐름으로 정리하는 기술 블로그"
 search: true
 author_profile: false
 classes: wide portfolio-page blog-index-page
@@ -27,7 +27,7 @@ classes: wide portfolio-page blog-index-page
 <section class="blog-index-hero" aria-labelledby="technical-writing-title">
   <p class="portfolio-eyebrow">TECHNICAL WRITING</p>
   <h2 id="technical-writing-title">개발 과정의 판단을<br>다시 쓰는 기술 기록으로</h2>
-  <p class="blog-index-hero__lead">Frontend 개발 과정에서 마주친 문제를<br> 맥락 → 선택 → 구현 → 검증의 흐름으로 정리합니다.</p>
+  <p class="blog-index-hero__lead">엔터프라이즈 개발과 AI 제품 개발에서 마주친 문제를<br> 맥락 → 선택 → 구현 → 검증의 흐름으로 정리합니다.</p>
   <p class="blog-index-hero__description">특정 프로젝트의 내부 정보를 노출하기보다, 다른 환경에서도 활용할 수 있는 기술적 기준과 시행착오에 집중합니다.</p>
   <nav class="topic-pill-list" aria-label="주요 기술 주제">
     <a class="topic-pill" href="{{ '/categories/#frontend' | relative_url }}">Frontend</a>
@@ -53,7 +53,8 @@ classes: wide portfolio-page blog-index-page
     <ul class="bento-topic-list">
       <li><a href="{{ '/categories/#frontend' | relative_url }}">Frontend Architecture</a></li>
       <li><a href="{{ '/categories/#ui-engineering' | relative_url }}">UI Engineering</a></li>
-      <li><a href="{{ '/categories/#ai-coding' | relative_url }}">AI Coding</a></li>
+      <li><a href="{{ '/categories/#ai-coding' | relative_url }}">AI Engineering</a></li>
+      <li><a href="{{ '/categories/#project' | relative_url }}">Product Development</a></li>
       <li><a href="{{ '/tags/#web-performance' | relative_url }}">Web Performance</a></li>
     </ul>
   </article>
@@ -81,7 +82,7 @@ classes: wide portfolio-page blog-index-page
 
 <aside class="notice--info ai-writing-notice" aria-label="AI 활용 안내">
   <strong>AI 활용 안내</strong>
-  <p>일부 글은 작성자의 주제 선택과 검토를 바탕으로 AI와 함께 초안을 작성하고 문장을 다듬습니다. 최종 내용과 공개 여부는 작성자가 직접 확인합니다.</p>
+  <p>사람이 직접 검토하여 공개하는 글에는 AI 초안 작성·편집을 활용할 수 있습니다. 별도로 정해진 일정에 발행되는 자동 생성 글은 사람의 사전 검토 없이 검증 절차를 거쳐 공개되므로 오류가 있을 수 있습니다. 각 글의 자동 생성 안내와 원본 출처를 확인해 주세요.</p>
 </aside>
 
 <div class="section-heading section-heading--split article-index-heading">
@@ -124,5 +125,7 @@ classes: wide portfolio-page blog-index-page
     <article class="topic-card"><h3>UI Engineering</h3><p>Web Standards, 접근성, 반응형 UI와 브라우저 대응</p></article>
     <article class="topic-card"><h3>Enterprise Frontend</h3><p>업무 UI의 상태 설계, API 연동과 운영 경험</p></article>
     <article class="topic-card"><h3>Legacy &amp; Modernization</h3><p>기존 서비스와 Modern Frontend를 함께 운영하는 방법</p></article>
+    <article class="topic-card"><h3>AI Engineering</h3><p>에이전트 협업, 자동화, 코드 검토와 결과 검증</p></article>
+    <article class="topic-card"><h3>Independent Products</h3><p>실생활 문제 발굴, 데이터 활용, 프로토타입과 제품 개선</p></article>
   </div>
 </section>

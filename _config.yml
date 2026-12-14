@@ -5,7 +5,7 @@ locale: "ko-KR"
 title: "David Baek Dev Notes"
 title_separator: "|"
 name: "백승준"
-description: "React, TypeScript, Web Standards, Enterprise UI 개발 과정에서 얻은 문제 해결 경험을 기록하는 기술 블로그"
+description: "백승준(David Baek)의 React·TypeScript 기반 프론트엔드 및 풀스택 개발 참여 경험, AI 에이전트 협업, 독립 제품 개발과 검증을 기록하는 기술 블로그 및 포트폴리오"
 url: "https://bsjuuny.github.io"
 baseurl: "/techblog"
 repository: "bsjuuny/techblog"
@@ -32,7 +32,7 @@ social:
 author:
   name: "백승준"
   avatar: "/assets/images/profile.png"
-  bio: "Senior Frontend Engineer & Full-Stack Web Developer"
+  bio: "Senior Software Engineer & Independent AI Product Builder"
   location: "South Korea"
   # 아래 세 값은 /about/ 의 Person JSON-LD 와 llms.txt 가 함께 쓴다.
   # 한 사람을 가리키는 표기(한글·로마자·영문 이름)를 묶어 검색·AI 에이전트가 같은 인물로 보게 한다.
@@ -40,7 +40,7 @@ author:
   alternate_names:
     - "Baek Seungjun"
     - "David Baek"
-  job_title: "Senior Frontend Engineer & Full-Stack Web Developer"
+  job_title: "Senior Software Engineer & Independent AI Product Builder"
   # 구조화 데이터에는 도시 대신 나라만 싣는다(개인 거주지 공개 범위 최소화).
   country: "South Korea"
   knows_about:
@@ -63,6 +63,10 @@ author:
     - "Responsive Web Design"
     - "Enterprise UI"
     - "Enterprise Web Applications"
+    - "AI-Assisted Software Development"
+    - "AI Agent Orchestration"
+    - "Software Quality Verification"
+    - "Independent Product Development"
   links:
     - label: "GitHub"
       icon: "fab fa-fw fa-github"

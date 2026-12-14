@@ -1,14 +1,14 @@
 # David Baek Dev Notes
 
-Frontend 개발 과정에서 마주친 문제, 기술 선택의 기준, 운영 경험을 정리하는 GitHub Pages 기술 블로그입니다. 경력과 프로젝트는 기술 글의 배경 정보로 분리해 제공합니다.
+백승준(David Baek)의 기술 블로그이자 개인 포트폴리오입니다. Senior Software Engineer & Independent AI Product Builder로서 엔터프라이즈 개발 경험과 독립 AI 제품 개발, 기술 선택 및 검증 기록을 정리합니다.
 
 ## 페이지
 
-- Home: 최신 글, 주요 주제, 작성 원칙
-- Blog: 실제 경험을 검증한 기술 글
+- Home: 개인 브랜드, 실무 전문성, 대표 프로젝트, AI 개발 원칙, 최신 글
+- Blog: 실무 기술 기록과 자동 생성 안내를 표시한 글
 - GitHub Radar: 최근 새로 떠오르는 오픈소스 프로젝트를 주 1회 큐레이션
 - Categories: 주제별 글 탐색
-- Projects: 기술 글의 배경이 되는 대표 프로젝트
+- Projects: 대표 개인 프로젝트와 공개 서비스, 실무 프로젝트 (단계·제약 구분)
 - About: 작성자의 전문 영역과 경력 흐름
 
 ## 기술 구성

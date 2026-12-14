@@ -6,8 +6,8 @@
 
 실행: python scripts/make_og_image.py
 
-글꼴은 Segoe UI(Windows 기본)를 쓰고, 한글 글리프가 없으므로 카드 문구는 ASCII만
-쓴다 — 한글을 넣으려면 Malgun Gothic(malgun.ttf)으로 바꿔야 한다.
+글꼴은 Windows의 Segoe UI, Linux의 DejaVu Sans를 순서대로 사용합니다.
+공유 카드의 문구는 영문으로 표시합니다.
 """
 from __future__ import annotations
 
@@ -19,31 +19,42 @@ OUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "images" / "og-de
 SIZE = (1200, 630)
 BG = "#0d1117"
 ACCENT = "#58a6ff"
-TITLE = "David Baek Dev Notes"
-SUBTITLE = "Full-Stack Developer | React | TypeScript | Spring Boot"
+TITLE = "David Baek"
+SUBTITLE = ("Senior Software Engineer &", "Independent AI Product Builder")
+TAGLINE = "Discover. Build. Verify. Improve."
 FOOTER = "bsjuuny.github.io/techblog"
 
-FONT_BOLD = "C:/Windows/Fonts/segoeuib.ttf"
-FONT_REGULAR = "C:/Windows/Fonts/segoeui.ttf"
+FONT_BOLD = ("C:/Windows/Fonts/segoeuib.ttf", "DejaVuSans-Bold.ttf")
+FONT_REGULAR = ("C:/Windows/Fonts/segoeui.ttf", "DejaVuSans.ttf")
 
 
-def _font(path: str, size: int) -> ImageFont.FreeTypeFont:
-    try:
-        return ImageFont.truetype(path, size)
-    except OSError:
-        return ImageFont.truetype("C:/Windows/Fonts/arial.ttf", size)
-
+def _font(paths: tuple[str, ...], size: int) -> ImageFont.FreeTypeFont:
+    for path in paths:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    raise RuntimeError("No supported font found (Segoe UI or DejaVu Sans)")
 
 def main() -> None:
     image = Image.new("RGB", SIZE, BG)
     draw = ImageDraw.Draw(image)
 
     draw.rectangle([(0, 0), (SIZE[0], 10)], fill=ACCENT)
-    draw.rectangle([(80, 250), (86, 330)], fill=ACCENT)
+    draw.rectangle([(80, 156), (86, 398)], fill=ACCENT)
 
-    draw.text((120, 238), TITLE, font=_font(FONT_BOLD, 62), fill="#e6edf3")
-    draw.text((120, 322), SUBTITLE, font=_font(FONT_REGULAR, 30), fill="#8b949e")
-    draw.text((120, 520), FOOTER, font=_font(FONT_REGULAR, 26), fill="#6e7681")
+    def label(x, y, value, font, color):
+        box = draw.textbbox((x, y), value, font=font)
+        if box[2] > SIZE[0] - 70 or box[3] > SIZE[1] - 30:
+            raise ValueError(f"OG text outside safe area: {value}")
+        draw.text((x, y), value, font=font, fill=color)
+
+    label(120, 100, "DAVID BAEK DEV NOTES", _font(FONT_BOLD, 22), ACCENT)
+    label(120, 164, TITLE, _font(FONT_BOLD, 80), "#e6edf3")
+    for i, line in enumerate(SUBTITLE):
+        label(120, 282 + i * 49, line, _font(FONT_REGULAR, 38), "#c9d1d9")
+    label(120, 430, TAGLINE, _font(FONT_BOLD, 27), ACCENT)
+    label(120, 546, FOOTER, _font(FONT_REGULAR, 26), "#8b949e")
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     image.save(OUT_PATH, optimize=True)
