@@ -1,0 +1,61 @@
+---
+layout: single
+---
+<div class="case-study">
+  <nav class="case-study-back" aria-label="프로젝트 목록">
+    <a class="text-link" href="{{ '/projects/#featured-projects' | relative_url }}"><span aria-hidden="true">← </span>대표 포트폴리오</a>
+  </nav>
+  <header class="case-study-overview">
+    <p class="project-meta">{{ page.project_category | escape }}</p>
+    <p class="case-study-lead">{{ page.description | escape }}</p>
+    <dl class="case-study-facts">
+      <div>
+        <dt>개발 단계</dt>
+        <dd>{{ page.project_status | escape }}</dd>
+      </div>
+      <div>
+        <dt>근거 확인 기준</dt>
+        <dd>2026.12.15 · <a href="{{ page.project_repo }}/commit/{{ page.project_commit }}">{{ page.project_commit | truncate: 7, "" }}</a> ({{ page.project_branch | escape }})</dd>
+      </div>
+    </dl>
+    <ul class="tag-list" aria-label="기술 스택">
+      {% for tech in page.project_stack %}
+      <li>{{ tech | escape }}</li>
+      {% endfor %}
+    </ul>
+    <div class="case-study-actions">
+      <a class="btn btn--primary" href="{{ page.project_repo }}">GitHub 저장소 보기</a>
+      <a class="text-link" href="#english" lang="en">English summary</a>
+    </div>
+  </header>
+
+  <nav class="case-study-nav" aria-label="상세 사례 내용">
+    <a href="#problem">문제 정의</a>
+    <a href="#solution">해결 방향</a>
+    <a href="#decisions">기술적 판단</a>
+    <a href="#evidence">검증 근거</a>
+    <a href="#limitations">결과와 한계</a>
+  </nav>
+
+  <div class="case-study-content">
+    {{ content }}
+  </div>
+
+  <aside class="case-study-evidence-note" aria-label="근거 확인 범위">
+    <p><strong>검토 기준:</strong> 공개 저장소의 위 커밋에 포함된 문서와 주요 테스트 소스를 확인했습니다. 이 소개를 위한 제품 테스트 재실행, 라이브 사용성 검증, 운영 성능 측정은 별도로 하지 않았습니다.</p>
+  </aside>
+
+  <section class="case-study-related" aria-labelledby="related-projects">
+    <h2 id="related-projects">다른 대표 프로젝트</h2>
+    <ul class="case-study-related-list">
+      {% for project in site.data.featured_projects %}
+        {% if project.case_study_url %}
+          {% unless project.case_study_url == page.permalink %}
+          <li><a href="{{ project.case_study_url | relative_url }}">{{ project.name | escape }}</a><span>{{ project.category | escape }}</span></li>
+          {% endunless %}
+        {% endif %}
+      {% endfor %}
+    </ul>
+    <p><a class="text-link" href="{{ '/projects/' | relative_url }}">전체 프로젝트 보기 <span aria-hidden="true">→</span></a></p>
+  </section>
+</div>
