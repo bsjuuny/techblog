@@ -28,7 +28,7 @@ sitemap: false
 ## 대표 개인 프로젝트
 
 {% for project in site.data.featured_projects -%}
-- {{ project.name }} — {{ project.status }}. {{ project.summary }}{% if project.repo %} GitHub: {{ project.repo }}{% endif %}
+- {{ project.name }} — {{ project.status }}. {{ project.summary }}{% if project.case_study_url %} 상세 사례: {{ project.case_study_url | absolute_url }}{% endif %}{% if project.repo %} GitHub: {{ project.repo }}{% endif %}
 {% endfor %}
 
 - 프로젝트 전체: {{ '/projects/' | absolute_url }}
