@@ -1587,3 +1587,50 @@ summary:focus-visible {
     width: 5.5rem;
   }
 }
+
+
+/* Wide brand artwork. Retain semantic titles and the text-first mobile hero. */
+.brand-hero__cover {
+  display: none;
+}
+
+@media (min-width: 60rem) {
+  .brand-hero {
+    gap: 1.5rem 2rem;
+    padding-top: 1.5rem;
+  }
+
+  .brand-hero__cover {
+    display: block;
+    grid-column: 1 / -1;
+    width: 100%;
+    height: auto;
+    max-height: 400px;
+    object-fit: cover;
+    object-position: center;
+    border-radius: 0.75rem;
+  }
+
+  .brand-hero #brand-title,
+  .brand-hero .portfolio-lead,
+  .brand-hero .brand-mantra {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .brand-hero .portfolio-intro {
+    margin-top: 0;
+  }
+
+  .brand-hero__portrait {
+    width: clamp(5rem, 9vw, 7rem);
+  }
+}
