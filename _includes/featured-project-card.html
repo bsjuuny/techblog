@@ -3,8 +3,11 @@
   <h3>{{ include.project.name | escape }}</h3>
   <p class="featured-project-status">{{ include.project.status | escape }}</p>
   <p>{{ include.project.summary | escape }}</p>
-  {% if include.project.repo or include.project.product or include.project.notes %}
+  {% if include.project.case_study_url or include.project.repo or include.project.product or include.project.notes %}
   <div class="project-card__links">
+    {% if include.project.case_study_url %}
+      <a class="text-link case-study-link" href="{{ include.project.case_study_url | relative_url }}" aria-label="{{ include.project.name | escape }} 상세 사례">상세 사례 <span aria-hidden="true">→</span></a>
+    {% endif %}
     {% if include.project.repo %}
       <a class="text-link" href="{{ include.project.repo }}" aria-label="{{ include.project.name | escape }} GitHub 저장소">GitHub</a>
     {% endif %}

@@ -1,0 +1,9 @@
+<figure class="case-study-flow">
+  <figcaption>시스템 구성 및 처리 흐름</figcaption>
+  <ol aria-label="처리 흐름">
+    {% for step in page.project_flow %}
+      <li><strong>{{ step.title | escape }}</strong><span>{{ step.text | escape }}</span></li>
+    {% endfor %}
+  </ol>
+  <p>{{ page.project_flow_note | escape }}</p>
+</figure>
