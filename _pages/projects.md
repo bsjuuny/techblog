@@ -12,18 +12,34 @@ classes: wide portfolio-page
 독립적으로 개발한 제품과 엔터프라이즈 실무 프로젝트를 구분해 정리했습니다. 대표 프로젝트는 개발 단계와 검증 범위에 맞춰 소개하며, 상용 서비스나 외부 보안 감사를 받은 제품으로 과장하지 않습니다.
 
 <nav class="inline-links brand-page-nav" aria-label="프로젝트 페이지 섹션">
-  <a href="#featured-projects">대표 프로젝트</a>
+  <a href="#featured-projects">대표 포트폴리오</a>
+  <a href="#more-projects">추가 프로젝트</a>
   <a href="#live-projects">공개 서비스</a>
   <a href="#open-source-tools">오픈소스 도구</a>
   <a href="#selected-client-work">고객사 프로젝트</a>
 </nav>
 
-## Featured Projects
+## Selected Case Studies
 {: #featured-projects}
+
+AI 엔지니어링, 개인정보 보호 연구, 데이터 파이프라인과 제품 설계 역량을 보여 주는 다섯 사례입니다. 상세 페이지에는 문제 정의, 구성도, 기술적 판단과 공개 저장소 근거, 확인하지 못한 사항을 함께 기록했습니다.
 
 <div class="project-grid">
 {% for project in site.data.featured_projects %}
+  {% if project.case_study_url %}
   {% include featured-project-card.html project=project %}
+  {% endif %}
+{% endfor %}
+</div>
+
+## More Projects
+{: #more-projects}
+
+<div class="project-grid">
+{% for project in site.data.featured_projects %}
+  {% unless project.case_study_url %}
+  {% include featured-project-card.html project=project %}
+  {% endunless %}
 {% endfor %}
 </div>
 
