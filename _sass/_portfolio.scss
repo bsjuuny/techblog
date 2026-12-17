@@ -1396,9 +1396,67 @@ summary:focus-visible {
   color: var(--text-color);
 }
 
+/* The theme makes tables display:block (for horizontal scroll), so a background
+   on <table> spans the full width while the cells stay narrow. Paint the cells
+   instead, and let tables fill the column on wide screens. */
 .page__content table {
   border-color: var(--border-color);
+  background: transparent;
+}
+
+.page__content th,
+.page__content td {
   background: var(--surface-color);
+}
+
+.page__content thead th {
+  background: var(--surface-muted);
+}
+
+@media (min-width: 48rem) {
+  .page__content table {
+    display: table;
+    width: 100%;
+  }
+}
+
+/* Square bar chart inside a table cell:
+   <span class="squares" aria-hidden="true"><i></i>…</span><b>16건</b> */
+.page__content .squares {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-right: 0.6em;
+  vertical-align: middle;
+}
+
+.page__content .squares i {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent-color);
+}
+
+.page__content .squares--teal i { background: #309783; }
+.page__content .squares--orange i { background: #dc7245; }
+.page__content .squares--muted i { background: var(--text-muted); }
+.page__content .squares--light i { background: #7094e4; }
+
+.page__content .squares + b {
+  display: inline-block;
+  min-width: 3em;
+  vertical-align: middle;
+}
+
+.page__content td:has(> .squares) {
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .page__content .squares { gap: 2px; margin-right: 0.4em; }
+  .page__content .squares i { width: 7px; height: 7px; border-radius: 2px; }
+  .page__content .squares + b { min-width: 2.4em; }
 }
 
 .page__content th,

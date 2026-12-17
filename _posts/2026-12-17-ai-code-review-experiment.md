@@ -1,7 +1,7 @@
 ---
 title: "AI가 놓친 버그, 다른 AI가 찾아줄까?"
 date: 2026-12-17 16:00:00 +0900
-last_modified_at: 2026-12-17 16:00:00 +0900
+last_modified_at: 2026-12-17 17:00:00 +0900
 categories:
   - ai-coding
   - engineering
@@ -45,9 +45,9 @@ Codex(`gpt-6.3-astra`)와 Claude Code(Sonnet 5.5)에 같은 요청을 보냈습�
 
 | 열두 번의 리뷰 결과 | 버그 수 |
 | --- | ---: |
-| 매번 찾음 | 16건 |
-| 찾을 때도, 놓칠 때도 있었음 | 3건 |
-| 한 번도 찾지 못함 | 3건 |
+| 매번 찾음 | <span class="squares" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>16건</b> |
+| 찾을 때도, 놓칠 때도 있었음 | <span class="squares squares--teal" aria-hidden="true"><i></i><i></i><i></i></span><b>3건</b> |
+| 한 번도 찾지 못함 | <span class="squares squares--orange" aria-hidden="true"><i></i><i></i><i></i></span><b>3건</b> |
 
 **리뷰 방식을 바꿨을 때 결과가 갈린 건 가운데 3건입니다.** 그중 하나를 따라가 보면 두 번째 AI가 언제 도움이 되는지 보입니다.
 
@@ -177,10 +177,10 @@ Codex와 Claude가 각각 한 번씩 리뷰했습니다. 검증용 Claude Sonnet
 
 | 누가 찾았나 | 22건 중 |
 | --- | ---: |
-| 둘 다 찾음 | 13건 |
-| Codex만 찾음 | 3건 |
-| Claude만 찾음 | 1건 |
-| 둘 다 놓침 | 5건 |
+| 둘 다 찾음 | <span class="squares squares--light" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>13건</b> |
+| Codex만 찾음 | <span class="squares squares--light" aria-hidden="true"><i></i><i></i><i></i></span><b>3건</b> |
+| Claude만 찾음 | <span class="squares" aria-hidden="true"><i></i></span><b>1건</b> |
+| 둘 다 놓침 | <span class="squares squares--muted" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b>5건</b> |
 
 별도의 Claude가 각 답의 출처를 모르는 상태에서 채점했습니다. 이때는 목록 조회 문제를 Codex만 찾았고, 차트 문제는 Claude만 찾았습니다. 같은 버그라도 앞의 264회 실험과 결과가 다릅니다. 실행 조건이 달라 차이의 원인을 한 가지로 좁힐 수는 없습니다.
 
