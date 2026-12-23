@@ -320,7 +320,9 @@ def select_radar(
     audit["after_basic"] = len(survivors)
 
     def order(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return sorted(items, key=lambda s: (-s["trend_score"], s["id"]))
+        # Ties are common (the score caps at 2.0): more total stars first, repo id last so
+        # the result is deterministic.
+        return sorted(items, key=lambda s: (-s["trend_score"], -int(s.get("stars") or 0), s["id"]))
 
     pool = []
     for cand in order(survivors)[:README_POOL]:

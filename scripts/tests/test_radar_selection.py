@@ -210,11 +210,12 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(audit["candidates"][0]["readme_sha"], "sha-o1/a")
         self.assertTrue(audit["candidates"][0]["quote"])
 
-    def test_ties_break_by_repo_id(self):
-        sources = [repo(9, "o9", "z", stars=400, language="Go"), repo(3, "o3", "y", stars=400, language="Rust"),
-                   repo(5, "o5", "x", stars=400, language="Java"), repo(7, "o7", "w", stars=400, language="C")]
+    def test_ties_break_by_total_stars_then_repo_id(self):
+        # All four are above 100 stars/day, so the score is capped and tied.
+        sources = [repo(9, "o9", "z", stars=900, language="Go"), repo(3, "o3", "y", stars=1200, language="Rust"),
+                   repo(5, "o5", "x", stars=900, language="Java"), repo(7, "o7", "w", stars=700, language="C")]
         result, _ = run_select(sources)
-        self.assertEqual([c["id"] for c in result["selected"]], [3, 5, 7])
+        self.assertEqual([c["id"] for c in result["selected"]], [3, 5, 9])
 
     def test_llm_exclusions_are_logged_and_not_replaced_outside_pool(self):
         result, _ = run_select(self.sources(), verdicts={1: ("EXCLUDE", "country_bound"),
