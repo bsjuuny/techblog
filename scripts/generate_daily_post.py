@@ -53,9 +53,11 @@ from dotenv import load_dotenv
 try:
     from scripts.source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, unsourced_number_sentences, EVIDENCE_RULE, validate_claim_audit)
     from scripts.post_meta import clean_excerpt, derive_excerpt, normalize_headings
+    from scripts import radar_selection
 except ModuleNotFoundError:  # 스크립트로 직접 실행될 때
     from source_evidence import (body_urls, enrich_sources, evidence_sources, github_get, headline_only, normalized_url, used_sources, unsourced_number_sentences, EVIDENCE_RULE, validate_claim_audit)
     from post_meta import clean_excerpt, derive_excerpt, normalize_headings
+    import radar_selection
 
 if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -285,6 +287,8 @@ def fetch_github_trending(
             "disabled": bool(it.get("disabled")),
             "license": (it.get("license") or {}).get("spdx_id") or "",
             "owner": (it.get("owner") or {}).get("login") or it["full_name"].split("/", 1)[0],
+            "id": it.get("id"),
+            "topics": list(it.get("topics") or []),
         }
         for it in items
     ]
@@ -327,82 +331,6 @@ def get_recent_featured_repo_urls(days: int = 60) -> set[str]:
     return urls
 
 
-def rank_github_radar_candidates(
-    sources: list[dict[str, Any]],
-    *,
-    reference_date: Optional[dt.date] = None,
-    excluded_urls: Optional[set[str]] = None,
-    limit: int = 5,
-) -> list[dict[str, Any]]:
-    """최근 생성 저장소를 성장 속도·활성도·다양성 기준으로 3~5개 선정한다.
-
-    GitHub Search API는 기간별 star 증가량을 제공하지 않는다. 평생 star 합계만으로
-    순위를 정하는 대신 생성 후 일평균 star를 공개 가능한 근사치로 쓰고, 최근 push를
-    작은 보정 신호로만 반영한다. LLM은 순위 결정에 관여하지 않는다.
-    """
-    reference_date = reference_date or dt.date.today()
-    excluded = {url.rstrip("/.").lower() for url in (excluded_urls or set())}
-    # 저장소 주인 이름이 바뀌면(예: huamidev/GestaltX → huami1314/GestaltX) GitHub 는 옛 URL 을
-    # 새 URL 로 넘겨 주지만 URL 문자열 비교로는 다른 저장소로 보인다. 2026-11-21 Radar 가
-    # 이미 TIL 로 다룬 GestaltX 를 다시 골라 중복충돌로 3번 모두 탈락했다. 저장소 이름으로도 막는다.
-    excluded_names = {url.rsplit("/", 1)[-1] for url in excluded if "/" in url}
-    scored: list[dict[str, Any]] = []
-    seen_urls: set[str] = set()
-
-    for source in sources:
-        url = (source.get("url") or "").rstrip("/.")
-        normalized_url = url.lower()
-        if not url or normalized_url in seen_urls or normalized_url in excluded:
-            continue
-        if normalized_url.rsplit("/", 1)[-1] in excluded_names:
-            continue
-        seen_urls.add(normalized_url)
-        if source.get("fork") or source.get("archived") or source.get("disabled"):
-            continue
-        if len((source.get("description") or "").strip()) < 20:
-            continue
-        if not (source.get("license") or "").strip():
-            continue
-
-        created_at = _parse_github_timestamp(source.get("created_at") or "")
-        pushed_at = _parse_github_timestamp(source.get("pushed_at") or "")
-        if created_at is None or pushed_at is None:
-            continue
-        age_days = max(1, (reference_date - created_at.date()).days)
-        pushed_days_ago = max(0, (reference_date - pushed_at.date()).days)
-        stars = int(source.get("stars") or 0)
-        if age_days < 2 or stars < 50 or pushed_days_ago > 14:
-            continue
-
-        stars_per_day = stars / age_days
-        activity_bonus = 1.15 if pushed_days_ago <= 7 else 1.0
-        candidate = dict(source)
-        candidate.update({
-            "age_days": age_days,
-            "stars_per_day": round(stars_per_day, 1),
-            "trend_score": round(stars_per_day * activity_bonus, 2),
-        })
-        scored.append(candidate)
-
-    scored.sort(key=lambda item: (-item["trend_score"], -int(item.get("stars") or 0), item["title"]))
-
-    selected: list[dict[str, Any]] = []
-    owners: set[str] = set()
-    language_counts: dict[str, int] = {}
-    for candidate in scored:
-        owner = (candidate.get("owner") or candidate["title"].split("/", 1)[0]).lower()
-        language = candidate.get("language") or "기타"
-        if owner in owners or language_counts.get(language, 0) >= 2:
-            continue
-        selected.append(candidate)
-        owners.add(owner)
-        language_counts[language] = language_counts.get(language, 0) + 1
-        if len(selected) >= limit:
-            break
-
-    return selected if len(selected) >= 3 else []
-
-
 # TIL 과 Radar 가 같은 후보군(최근 생성 저장소)을 쓰면 주중 TIL 이 토요일 Radar 의 좋은 후보를
 # 먼저 써 버리고, 남은 Radar 후보는 TIL 과 주제가 겹쳐 중복충돌로 탈락했다(2026-11-21·23).
 # 새로 뜬 저장소(생성 30일 이내)는 Radar 몫으로 두고, TIL 은 생성 30~180일이 지났고 최근 7일 안에
@@ -441,18 +369,49 @@ def fetch_til_candidates(
     return picked or fetch_github_trending(reference_date=reference_date)
 
 
-def fetch_github_radar_candidates(
-    target_date: Optional[dt.date] = None,
-    n: int = 5,
-) -> list[dict[str, Any]]:
+def _radar_dir() -> Path:
+    # Inside .git: survives runs, is never pushed, and never dirties the tree the runtime checks.
+    return _USAGE_DIR / "radar"
+
+
+_last_radar_selection: list[dict[str, Any]] = []
+
+
+def fetch_github_radar_candidates(target_date: Optional[dt.date] = None) -> list[dict[str, Any]]:
+    """Radar selection v2 (2026-12-23, see radar_selection.py). Returns 2-3 vetted repositories,
+    or [] when fewer than two pass. A failed LLM veto raises, so nothing is published unvetted."""
+    global _last_radar_selection
     target_date = target_date or dt.date.today()
-    sources = fetch_github_trending(n=50, days=30, reference_date=target_date)
-    return rank_github_radar_candidates(
-        sources,
-        reference_date=target_date,
-        excluded_urls=get_recent_featured_repo_urls(),
-        limit=n,
+    _last_radar_selection = []
+    sources = fetch_github_trending(n=radar_selection.CANDIDATE_FETCH_N, days=30,
+                                    reference_date=target_date)
+    fetch_readme, count_commits, count_releases = radar_selection.make_github_fetchers(github_get)
+    history_path = _radar_dir() / "featured.json"
+    result = radar_selection.select_radar(
+        sources, target_date=target_date,
+        history=radar_selection.load_history(history_path),
+        excluded_urls=get_recent_featured_repo_urls(radar_selection.RECENT_FEATURED_DAYS),
+        fetch_readme=fetch_readme, count_commits=count_commits, count_releases=count_releases,
+        llm_call=lambda prompt: _claude(prompt, effort="low", max_tokens=6000),
     )
+    audit = result["audit"]
+    ref = radar_selection.reference_time(target_date)
+    audit["collected_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    audit["relax_check"] = (not result["selected"]
+                            and radar_selection.previous_week_unpublished(_radar_dir() / "audit", ref))
+    try:
+        audit_dir = _radar_dir() / "audit"
+        audit_dir.mkdir(parents=True, exist_ok=True)
+        (audit_dir / f"{ref.date().isoformat()}.json").write_text(
+            json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError as e:
+        print(f"[DAILY_POST] Radar 선정 기록 저장 실패(무시하고 계속): {e}")
+    print(f"[DAILY_POST] Radar 선정: 수집 {audit['collected']}개 → 기본 통과 {audit['after_basic']}개 → "
+          f"README 통과 {audit['after_readme']}개 → 선정 {len(result['selected'])}개, 탈락 집계 {audit['excluded']}")
+    if audit["relax_check"]:
+        print("[DAILY_POST] 2주 연속 Radar 미선정 — 선정 기준 완화를 점검하세요")
+    _last_radar_selection = result["selected"]
+    return result["selected"]
 
 
 _META_DESC_RE = re.compile(
@@ -790,8 +749,10 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         # "Frontend 개발자를 위한"이라고 두었더니 초안이 "이번 Radar는 Frontend 개발자용으로
         # 공지됐다"를 지어냈다(2026-12-02 수동). 후보는 분야를 거르지 않으므로 분야를 적지 않는다.
         "당신은 개발자를 위한 오픈소스 큐레이터입니다. 아래 목록은 GitHub Search "
-        "API에서 최근 30일 내 생성된 저장소를 가져온 뒤, 코드가 성장 속도·최근 활동·언어와 "
-        "소유자 다양성을 기준으로 선정한 실제 데이터입니다.\n\n"
+        "API에서 최근 30일 내 생성된 저장소 100개를 가져온 뒤, 코드가 오픈소스 라이선스·최근 "
+        "활동·README의 사용 예시를 확인하고, 성장 속도와 소유자·언어·주제 다양성으로 순위를 "
+        "매겨 선정한 실제 데이터입니다. 특정 국가에만 해당하는 프로젝트와 악의적 목적의 "
+        "프로젝트는 제외했습니다.\n\n"
         f"{source_block}\n\n"
         "이 저장소들을 모두 소개하는 '이번 주 GitHub Radar' 브리핑을 한국어로 작성하세요.\n\n"
         f"{_style_block('github_radar')}"
@@ -808,6 +769,12 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         "무엇을 추가 확인해야 하는지를 3~4문장으로 구체적으로 설명하세요. 추천이나 실사용 "
         "후기처럼 단정하지 마세요.\n"
         "- 링크는 목록의 저장소 URL과 실제 evidence URL만 사용하세요.\n"
+        # 2026-12-23 기준 v2: 직접 실행해 보지 않은 큐레이션임을 밝히고 판정은 내리지 않는다.
+        "- 도입부에서 이번 주 선정 기준을 한 문장으로 밝히세요(최근 30일 내 생성, 오픈소스 "
+        "라이선스, 최근 활동, 사용 예시가 있는 저장소 중 성장 속도 순). 그리고 이 글은 "
+        "저장소 정보와 README 기준이며 직접 설치하거나 실행해 보지는 않았다는 점을 분명히 "
+        "쓰세요. '써 볼 만하다', '추천한다' 같은 판정은 내리지 말고, 관심 가질 만한 이유와 "
+        "도입 전 확인할 점까지만 쓰세요.\n"
         "- 도입부와 선정 기준을 포함해 1800~2600자 분량으로 쓰고, 모바일에서 읽기 쉽게 "
         "문단을 2~3문장 단위로 끊으세요.\n"
         "- 마지막에 '살펴볼 때 확인할 것' 소제목을 두고 라이선스, 유지보수 활동, 보안, "
@@ -1804,7 +1771,7 @@ def run(target_date: Optional[dt.date] = None) -> str:
             radar_titles = get_recent_titles(exclude_content_type=("github_radar", "til"))
             draft = _generate_valid_draft("github_radar", radar_sources, radar_titles)
         if draft is None:
-            why = why or ("후보 3개 미만" if not radar_sources else
+            why = why or ("선정 2개 미만" if not radar_sources else
                           "토큰 상한 도달" if over_token_budget() else f"{MAX_ATTEMPTS}번 시도 모두 검증 실패")
             if RADAR_ONLY and not forced:
                 print(f"[DAILY_POST] GitHub Radar {why}, 대체 글 없이 건너뜀")
@@ -1862,6 +1829,12 @@ def run(target_date: Optional[dt.date] = None) -> str:
         commit_and_push(path)
         print("[DAILY_POST] git commit/push 완료 — 발행됨")
         write_watchdog_status_marker(True, "발행 완료", **marker)
+        if content_type == "github_radar" and _last_radar_selection:
+            try:
+                radar_selection.append_history(_radar_dir() / "featured.json",
+                                               _last_radar_selection, target_date)
+            except OSError as e:
+                print(f"[DAILY_POST] Radar 발행 이력 저장 실패(다음 주 중복 방지는 글 본문 기준으로 동작): {e}")
         return "published"
     except Exception as e:
         print(f"[DAILY_POST] git 발행 실패: {e}")

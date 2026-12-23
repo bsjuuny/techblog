@@ -49,98 +49,6 @@ class ContentScheduleTests(unittest.TestCase):
         self.assertIn(daily.pick_content_type(dt.date(2026, 9, 21)), {"til", "news"})
 
 
-class GithubRadarRankingTests(unittest.TestCase):
-    reference_date = dt.date(2026, 9, 19)
-
-    def source(
-        self,
-        name: str,
-        *,
-        owner: str,
-        language: str,
-        stars: int,
-        age_days: int,
-        pushed_days_ago: int = 1,
-        **overrides: object,
-    ) -> dict[str, object]:
-        source: dict[str, object] = {
-            "title": f"{owner}/{name}",
-            "url": f"https://github.com/{owner}/{name}",
-            "description": f"A sufficiently detailed description for {name}",
-            "stars": stars,
-            "language": language,
-            "created_at": (
-                self.reference_date - dt.timedelta(days=age_days)
-            ).isoformat() + "T00:00:00Z",
-            "pushed_at": (
-                self.reference_date - dt.timedelta(days=pushed_days_ago)
-            ).isoformat() + "T00:00:00Z",
-            "forks": 10,
-            "fork": False,
-            "archived": False,
-            "disabled": False,
-            "license": "MIT",
-            "owner": owner,
-        }
-        source.update(overrides)
-        return source
-
-    def test_ranking_filters_and_keeps_owner_language_diversity(self) -> None:
-        sources = [
-            self.source("alpha", owner="one", language="Python", stars=900, age_days=3),
-            self.source("same-owner", owner="one", language="Rust", stars=850, age_days=3),
-            self.source("beta", owner="two", language="Python", stars=700, age_days=4),
-            self.source("third-python", owner="three", language="Python", stars=650, age_days=4),
-            self.source("gamma", owner="four", language="TypeScript", stars=500, age_days=5),
-            self.source("archived", owner="five", language="Go", stars=2_000, age_days=3, archived=True),
-            self.source("unlicensed", owner="six", language="Go", stars=1_900, age_days=3, license=""),
-        ]
-
-        selected = daily.rank_github_radar_candidates(
-            sources,
-            reference_date=self.reference_date,
-        )
-
-        self.assertEqual(
-            [item["title"] for item in selected],
-            ["one/alpha", "two/beta", "four/gamma"],
-        )
-        self.assertTrue(all("stars_per_day" in item for item in selected))
-
-    def test_ranking_excludes_featured_repo_after_owner_rename(self) -> None:
-        sources = [
-            self.source("GestaltX", owner="huami1314", language="Swift", stars=900, age_days=3),
-            self.source("alpha", owner="one", language="Python", stars=800, age_days=3),
-            self.source("beta", owner="two", language="Rust", stars=700, age_days=4),
-            self.source("gamma", owner="three", language="Go", stars=600, age_days=4),
-        ]
-
-        selected = daily.rank_github_radar_candidates(
-            sources,
-            reference_date=self.reference_date,
-            excluded_urls={"https://github.com/huamidev/GestaltX"},
-        )
-
-        self.assertEqual(
-            [item["title"] for item in selected],
-            ["one/alpha", "two/beta", "three/gamma"],
-        )
-
-    def test_ranking_returns_empty_when_fewer_than_three_survive(self) -> None:
-        sources = [
-            self.source("too-new", owner="one", language="Python", stars=900, age_days=1),
-            self.source("valid", owner="two", language="Rust", stars=300, age_days=3),
-            self.source("stale", owner="three", language="Go", stars=400, age_days=4, pushed_days_ago=20),
-        ]
-
-        selected = daily.rank_github_radar_candidates(
-            sources,
-            reference_date=self.reference_date,
-        )
-
-        self.assertEqual(selected, [])
-
-
 class TilCandidateTests(unittest.TestCase):
     def repo(self, full_name, **extra):
         return {"title": full_name, "url": f"https://github.com/{full_name}", **extra}
@@ -365,7 +273,7 @@ class RunRetryAndFallbackTests(unittest.TestCase):
     def test_radar_fallback_reason_distinguishes_shortage_and_fetch_error(self) -> None:
         marker, calls, _ = self.run_day(self.saturday, radar_sources=[], facts=[self.PASS_FACT])
         self.assertEqual(calls["radar"], 0)
-        self.assertEqual(marker["fallbackFrom"], "github_radar(후보 3개 미만)")
+        self.assertEqual(marker["fallbackFrom"], "github_radar(선정 2개 미만)")
 
         marker, _, _ = self.run_day(
             self.saturday, radar_error=RuntimeError("rate limit"), facts=[self.PASS_FACT]
