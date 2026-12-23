@@ -8,6 +8,13 @@ from scripts import generate_daily_post as daily
 
 
 class PublicationOutcomeTest(unittest.TestCase):
+    def setUp(self):
+        # These cases cover the generic publish/skip/fail outcomes on a weekday, so the
+        # Radar-only switch must be off here.
+        patcher = mock.patch.object(daily, 'RADAR_ONLY', False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def run_mocked(self, draft=None, push_error=None, source_error=None):
         with mock.patch.multiple(
             daily, pick_content_type=mock.DEFAULT, get_recent_titles=mock.DEFAULT,

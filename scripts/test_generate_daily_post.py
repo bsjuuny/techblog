@@ -29,9 +29,15 @@ def setUpModule() -> None:
     # A manual run passes DAILY_POST_TYPE through the launcher to this test process too
     # (2026-12-07: forced github_radar made two run() tests fail and blocked the run).
     os.environ.pop("DAILY_POST_TYPE", None)
+    # Most tests below exercise the til/news/engineering paths, so they run with the Radar-only
+    # switch off; the tests for the switch itself turn it back on.
+    global _radar_only_before
+    _radar_only_before = daily.RADAR_ONLY
+    daily.RADAR_ONLY = False
 
 
 def tearDownModule() -> None:
+    daily.RADAR_ONLY = _radar_only_before
     _usage_dir.cleanup()
 from scripts.post_meta import normalize_headings  # noqa: E402
 
@@ -385,6 +391,34 @@ class RunRetryAndFallbackTests(unittest.TestCase):
         self.assertEqual(marker["published"], False)
         self.assertEqual(marker["reason"], "3번 시도 모두 검증 실패")
         self.assertEqual(marker["fallbackFrom"], "github_radar(3번 시도 모두 검증 실패)")
+
+
+    def test_radar_only_skips_non_saturday_without_publishing(self) -> None:
+        with mock.patch.object(daily, "RADAR_ONLY", True):
+            for day in (dt.date(2026, 12, 21), dt.date(2026, 12, 23), dt.date(2026, 12, 27)):
+                marker, calls, log = self.run_day(day, facts=[self.PASS_FACT])
+                self.assertFalse(marker["published"])
+                self.assertEqual(marker["outcome"], "skipped")
+                self.assertEqual(calls["radar"], 0)
+                self.assertIn("건너뜀", log)
+
+    def test_radar_only_still_publishes_saturday_radar(self) -> None:
+        with mock.patch.object(daily, "RADAR_ONLY", True):
+            marker, calls, _ = self.run_day(self.saturday, facts=[self.PASS_FACT])
+        self.assertTrue(marker["published"])
+        self.assertEqual(marker["contentType"], "github_radar")
+
+    def test_radar_only_failed_radar_skips_instead_of_falling_back(self) -> None:
+        with mock.patch.object(daily, "RADAR_ONLY", True):
+            marker, calls, log = self.run_day(self.saturday, facts=[self.FAIL_FACT] * 6)
+        self.assertFalse(marker["published"])
+        self.assertEqual(marker["contentType"], "github_radar")
+        self.assertNotIn("평소 유형으로 대체", log)
+
+    def test_radar_only_does_not_block_forced_manual_run(self) -> None:
+        with mock.patch.object(daily, "RADAR_ONLY", True):
+            marker, _, _ = self.run_day(dt.date(2026, 12, 23), facts=[self.PASS_FACT], forced="til")
+        self.assertTrue(marker["published"])
 
 
 class SlugTest(unittest.TestCase):

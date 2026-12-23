@@ -230,6 +230,12 @@ def _style_block(content_type: str) -> str:
 
 # ── 1. 오늘의 콘텐츠 유형 ──────────────────────────────────────────────
 
+# 2026-12-23 사용자 결정: 자동 발행은 토요일 GitHub Radar만 남긴다. 매일 나가던 til/news 와
+# 일요일 개발기는 README 요약 수준이라 읽을 이유가 약하다고 판단해 멈췄다. 되돌리려면 False.
+# Radar 가 실패해도 til/news 로 대체하지 않고 그날은 건너뛴다(마커는 남겨 watchdog 이 재시도하지 않게).
+RADAR_ONLY = True
+
+
 def pick_content_type(target_date: dt.date) -> str:
     # 토요일은 여러 저장소를 묶은 GitHub Radar, 일요일은 실제 프로젝트 커밋 기반
     # 개발기(engineering) 슬롯이다. 전용 소재가 부족하면 run()이 평소 til/news로
@@ -1769,6 +1775,10 @@ def run(target_date: Optional[dt.date] = None) -> str:
     _marker_suffix = f"-manual-{forced}" if forced else ""
     content_type = forced or pick_content_type(target_date)
     _attempt_log.clear()
+    if RADAR_ONLY and not forced and target_date.weekday() != 5:
+        print(f"[DAILY_POST] {target_date.isoformat()} 토요일 Radar 외 자동 발행 중단 중, 건너뜀")
+        write_watchdog_status_marker(False, "토요일 Radar 외 자동 발행 중단", outcome="skipped")
+        return "skipped"
     print(f"[DAILY_POST] {target_date.isoformat()} 콘텐츠 유형: {content_type}")
 
     recent_titles = get_recent_titles()
@@ -1796,6 +1806,10 @@ def run(target_date: Optional[dt.date] = None) -> str:
         if draft is None:
             why = why or ("후보 3개 미만" if not radar_sources else
                           "토큰 상한 도달" if over_token_budget() else f"{MAX_ATTEMPTS}번 시도 모두 검증 실패")
+            if RADAR_ONLY and not forced:
+                print(f"[DAILY_POST] GitHub Radar {why}, 대체 글 없이 건너뜀")
+                write_watchdog_status_marker(False, f"github_radar({why})", content_type="github_radar")
+                return "skipped"
             print(f"[DAILY_POST] GitHub Radar {why}, 평소 유형으로 대체")
             fallback_from = f"github_radar({why})"
             content_type = _fallback_content_type(target_date)
