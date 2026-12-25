@@ -73,6 +73,24 @@
   url: "https://bsjuuny2026.mycafe24.com/animefinder/"
   stack: ["Next.js", "React", "TypeScript", "Tailwind CSS"]
 
+- name: "숲길 농장"
+  category: "Game"
+  summary: "닭 한 마리로 시작해 밭·동물·공방을 늘리고 마을 주문을 채워 가는 브라우저 농장 게임입니다. 진행도는 브라우저에 저장됩니다."
+  url: "https://bsjuuny2026.mycafe24.com/forest-farm/"
+  stack: ["JavaScript", "HTML", "CSS", "Python"]
+
+- name: "화투 – 맞고 · 고스톱"
+  category: "Game"
+  summary: "2인 맞고와 3인 고스톱을 AI와 겨루는 웹 게임입니다. 게임 머니는 가상이며 실제 돈과 바꿀 수 없습니다."
+  url: "https://bsjuuny2026.mycafe24.com/hwatu/"
+  stack: ["React", "TypeScript", "Vite"]
+
+- name: "TRACE 탐험"
+  category: "Game"
+  summary: "지도 위 장소를 단서 삼아 15분 동안 동네를 탐험하는 위치 기반 모바일 웹 게임 프로토타입입니다. 장소와 좌표는 모두 데모 데이터입니다."
+  url: "https://bsjuuny2026.mycafe24.com/trace/"
+  stack: ["React", "TypeScript", "Vite", "MapLibre GL"]
+
 - name: "하루결"
   category: "Lifestyle"
   summary: "서울·경기 지역의 장소를 조합해 하루 코스를 추천하는 서비스입니다."

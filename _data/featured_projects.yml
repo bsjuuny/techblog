@@ -47,6 +47,7 @@
   status: "프로토타입 · 데모 데이터"
   summary: "위치 기반 모바일 웹 게임과 콘텐츠 편집·검증 흐름을 탐색하는 프로토타입입니다. 실제 현장 테스트는 아직 진행되지 않았습니다."
   repo: "https://github.com/bsjuuny/trace-explorer"
+  product: "https://bsjuuny2026.mycafe24.com/trace/"
 - name: "Subway Driving Sim"
   category: "Game & Simulation"
   status: "공개 서비스 · 추가 검증"
