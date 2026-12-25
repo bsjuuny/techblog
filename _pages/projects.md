@@ -3,7 +3,7 @@ permalink: /projects/
 title: "Projects"
 description: "AI 에이전트 협업, 독립 제품 개발, 공공데이터, 보안 연구 및 React·AEM 기반 주요 실무 프로젝트"
 search: true
-last_modified_at: 2026-12-15T00:00:00+09:00
+last_modified_at: 2026-12-26T00:00:00+09:00
 toc: false
 author_profile: false
 classes: wide portfolio-page
@@ -49,7 +49,7 @@ AI 엔지니어링, 개인정보 보호 연구, 데이터 파이프라인과 제
 
 ## Live Projects
 
-기존에 공개한 웹 서비스와 봇 모음입니다. 2026년 8월 16일, 9월 19일, 10월 30일 당시 URL 응답과 화면을 확인한 기록이 있으며, 이번 개편에서는 현재 운영 상태를 재확인하지 않았습니다.
+기존에 공개한 웹 서비스와 봇 모음입니다. 2026년 8월 16일, 9월 19일, 10월 30일 당시 URL 응답과 화면을 확인한 기록이 있으며, 이번 개편에서는 현재 운영 상태를 재확인하지 않았습니다. 2026년 12월 26일에 추가한 FX Signal, Market Checker, 아이랑 서울 공공예약은 배포 여부만 확인했습니다.
 
 <div class="project-grid live-project-grid">
 {% for project in site.data.live_projects %}

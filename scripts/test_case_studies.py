@@ -18,7 +18,7 @@ class CaseStudyContracts(unittest.TestCase):
         self.assertEqual(urls, [f"/projects/{slug}/" for slug in SLUGS])
         pages = sorted(p.stem for p in (ROOT / "_pages/projects").glob("*.md"))
         self.assertEqual(pages, sorted(SLUGS))
-        self.assertEqual(len(re.findall(r'(?m)^- name: ', data)), 8)
+        self.assertEqual(len(re.findall(r'(?m)^- name: ', data)), 10)
         self.assertNotIn("github.com/bsjuuny/monggeul-play", data)
         self.assertIn('project.case_study_url | relative_url', read("_includes/featured-project-card.html"))
 

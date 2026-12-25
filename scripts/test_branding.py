@@ -24,10 +24,11 @@ class BrandingContracts(unittest.TestCase):
     def test_featured_data_and_privacy(self):
         data = source("_data/featured_projects.yml")
         names = re.findall(r'^- name: "([^"]+)"$', data, re.M)
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 10)
         self.assertEqual(len(set(names)), len(names))
         for name in ("AI Dispatcher", "Kids-Yeyak", "YourPick", "NULVERIQ",
-                     "몽글놀이 (Monggeul Play)", "BizRadar", "Today Signal", "TRACE Explorer"):
+                     "몽글놀이 (Monggeul Play)", "BizRadar", "Today Signal", "TRACE Explorer",
+                     "Subway Driving Sim", "Jongno Mini"):
             self.assertIn(name, names)
         self.assertNotIn("github.com/bsjuuny/monggeul-play", data)
         self.assertIn("독립 보안 감사나 상용 환경 검증을 마친 제품은 아닙니다", data)

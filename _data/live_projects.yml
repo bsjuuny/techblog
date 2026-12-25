@@ -28,6 +28,18 @@
   url: "https://bsjuuny2026.mycafe24.com/smallcap/"
   stack: ["JavaScript", "Node.js", "Market Data"]
 
+- name: "FX Signal"
+  category: "Finance"
+  summary: "환율 이력과 RSI·EMA·MACD·볼린저밴드 지표를 종합해 원화 기준 주요 통화의 매수·중립·매도 신호를 보여주는 참고 대시보드입니다."
+  url: "https://bsjuuny.github.io/forex-signal/"
+  stack: ["Next.js", "React", "TypeScript", "GitHub Pages"]
+
+- name: "Market Checker"
+  category: "Finance"
+  summary: "미국 증시와 환율·유가·공포탐욕지수 등 거시 지표를 조합해 국내 증시 개장 전 시장 방향을 점검하는 자동화 대시보드입니다."
+  url: "https://bsjuuny.github.io/market-checker/"
+  stack: ["JavaScript", "Node.js", "GitHub Pages"]
+
 - name: "Trending Rankings"
   category: "Trends"
   summary: "Google·Signal.bz·Zum·Nate의 실시간 검색어 순위를 한 화면에서 비교하는 서비스입니다."
@@ -90,6 +102,13 @@
   summary: "유치원 알리미와 어린이집 정보공개 포털의 공시 항목을 한눈에 비교하는 탐색 서비스입니다."
   url: "https://bsjuuny2026.mycafe24.com/yourpick/"
   stack: ["Next.js", "React", "TypeScript", "Tailwind CSS"]
+
+- name: "아이랑 서울 공공예약"
+  category: "Kids & Education"
+  summary: "서울의 아이·가족 프로그램을 공공예약·문화행사 등 여러 출처에서 모아 나이·날짜·지역·접수 상태로 거르는 비공식 서비스입니다."
+  url: "https://bsjuuny2026.mycafe24.com/kids-yeyak/"
+  stack: ["JavaScript", "Node.js", "Public API"]
+  case_study_url: "/projects/kids-yeyak/"
 
 - name: "몽글 배움월드"
   category: "Kids & Education"
