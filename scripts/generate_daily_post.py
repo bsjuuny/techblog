@@ -1787,7 +1787,7 @@ def _generate_valid_draft(content_type: str, sources: list[dict[str, Any]],
 # 아예 트리거되지 않은 날은 이 파일이 없으므로 watchdog이 정확히 그 경우만
 # 감지해 강제 실행한다 (2026-08-23 실제로 이 문제가 발생 — 크론이 조용히
 # 안 돌았는데 감지할 방법이 없었음).
-_STATUS_DIR = Path("C:/github/scheduler/status")
+_STATUS_DIR = PROJECT_REPOS_ROOT / "scheduler" / "status"
 # Manual runs that force a content type write their own file so they don't overwrite the
 # scheduled run's record, and the watchdog (exact-name check) still sees the scheduled one.
 _marker_suffix = ""
