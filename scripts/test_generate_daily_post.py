@@ -167,6 +167,76 @@ class GithubRadarPostTests(unittest.TestCase):
         self.assertIn("  - github-radar", text)
         self.assertIn('category_label: "GitHub Radar · Auto"', text)
         self.assertIn("  - Open Source", text)
+        # Radar is weekly; the notice used to say "매일" (2026-12-26).
+        self.assertIn("이 글은 매주 토요일 정해진 시각에 GitHub Search API에서", text)
+        self.assertNotIn("매일", text)
+
+    RADAR_ORDER = [
+        {"id": 3, "title": "o1/NoModem", "url": "https://github.com/o1/NoModem", "stars": 11599,
+         "stars_per_day": 1449.9, "trend_score": 2.15},
+        {"id": 1, "title": "o2/blood", "url": "https://github.com/o2/blood", "stars": 11128,
+         "stars_per_day": 856.0, "trend_score": 2.15},
+        {"id": 2, "title": "o3/humanoit", "url": "https://github.com/o3/humanoit", "stars": 7767,
+         "stars_per_day": 863.0, "trend_score": 2.15},
+    ]
+    RADAR_BODY = (
+        "## 이번 주 선정 기준과 전제\n\n기준 문단입니다.\n\n"
+        "## o1/NoModem: 무엇인가\n\n설명. URL: https://github.com/o1/NoModem\n\n"
+        "## o2/blood: 무엇인가\n\n설명. URL: https://github.com/o2/blood\n\n"
+        "## o3/humanoit: 무엇인가\n\n설명. URL: https://github.com/o3/humanoit\n\n"
+        "## 살펴볼 때 확인할 것\n\n- 라이선스\n"
+    )
+
+    def test_radar_order_sentence_is_built_by_code_and_placed_before_the_first_repository(self) -> None:
+        body = daily.insert_radar_order_note(self.RADAR_BODY, self.RADAR_ORDER)
+        intro, rest = body.split("## o1/NoModem", 1)
+        self.assertIn("기준 문단입니다.", intro)
+        self.assertIn("이번 주 3건은 점수가 모두 같아 누적 stars가 많은 순으로 적었습니다.", intro)
+        self.assertIn("그래서 나열 순서가 일평균 stars 순서와 다릅니다.", intro)
+        self.assertNotIn("나열 순서는", rest)
+        self.assertEqual(body.replace(daily.radar_selection.order_note(self.RADAR_ORDER) + "\n\n", ""),
+                         self.RADAR_BODY)
+
+    def test_radar_order_sentence_counts_only_repositories_the_body_covers(self) -> None:
+        body = self.RADAR_BODY.replace(
+            "## o2/blood: 무엇인가\n\n설명. URL: https://github.com/o2/blood\n\n", "")
+        noted = daily.insert_radar_order_note(body, self.RADAR_ORDER)
+        self.assertIn("이번 주 2건은", noted)
+        self.assertNotIn("다릅니다", noted)  # 1449.9 then 863.0: no visible inversion
+        self.assertEqual(daily.insert_radar_order_note("본문", []), "본문")
+
+    def test_radar_code_check_rejects_verdicts_order_claims_and_reordering(self) -> None:
+        def problem(body, title="제목"):
+            return daily.radar_style_problem({"title": title, "summary": "", "body": body,
+                                              "radar_order": self.RADAR_ORDER})
+
+        self.assertEqual(problem(self.RADAR_BODY), "")
+        self.assertEqual(problem(self.RADAR_BODY + "관심을 가질 만한 이유는 README의 진행 표입니다.\n"), "")
+        for phrase in ("코드를 직접 들여다볼 만합니다.", "참고가 될 만하지만 이릅니다.", "먼저 살펴볼 만합니다.",
+                       "써 볼 만한 도구입니다."):
+            self.assertIn("판정 표현", problem(self.RADAR_BODY + phrase + "\n"), phrase)
+        self.assertIn("나열 순서 기준", problem(self.RADAR_BODY.replace("기준 문단입니다.", "성장 속도 순으로 3건을 추렸습니다.")))
+        self.assertIn("나열 순서 기준", problem(self.RADAR_BODY, title="일평균 stars 순 3선"))
+        swapped = self.RADAR_BODY.replace("o2/blood", "TMP").replace("o3/humanoit", "o2/blood").replace("TMP", "o3/humanoit")
+        self.assertEqual(problem(swapped), "저장소를 다룬 순서가 선정 순서와 다름")
+
+    def test_radar_prompt_states_weekly_rules_without_asking_for_a_verdict(self) -> None:
+        captured = {}
+        originals = (daily.enrich_sources, daily._claude)
+        daily.enrich_sources = lambda sources, max_chars=0: [dict(s, evidence=[]) for s in sources]
+        daily._claude = lambda prompt, **kw: captured.setdefault("prompt", prompt) and "본문\nTITLE: 제목\nSUMMARY: 요약"
+        try:
+            draft = daily.generate_draft_github_radar([
+                dict(item, description="d", language="C", created_at="2026-12-18T00:00:00Z",
+                     pushed_at="2026-12-25T00:00:00Z", age_days=8, license="MIT") for item in self.RADAR_ORDER])
+        finally:
+            daily.enrich_sources, daily._claude = originals
+        rules = captured["prompt"].split("Fetched source data:")[0]
+        self.assertNotIn("살펴볼 만한지", rules)
+        self.assertNotIn("저장소 중 성장 속도 순)", rules)
+        self.assertIn("판정 표현을 쓰지 마세요", rules)
+        self.assertIn("저장소는 위 목록 순서 그대로 다루세요", rules)
+        self.assertEqual([r["id"] for r in draft["radar_order"]], [3, 1, 2])
 
 
 class RunRetryAndFallbackTests(unittest.TestCase):

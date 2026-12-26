@@ -383,9 +383,10 @@ def fetch_github_radar_candidates(target_date: Optional[dt.date] = None) -> list
     global _last_radar_selection
     target_date = target_date or dt.date.today()
     _last_radar_selection = []
+    collected_at = dt.datetime.now(dt.timezone.utc).isoformat()  # when the search API was read
     sources = fetch_github_trending(n=radar_selection.CANDIDATE_FETCH_N, days=30,
                                     reference_date=target_date)
-    fetch_readme, count_commits, count_releases = radar_selection.make_github_fetchers(github_get)
+    fetch_readme, count_commits, count_releases, head_commit = radar_selection.make_github_fetchers(github_get)
     history_path = _radar_dir() / "featured.json"
     result = radar_selection.select_radar(
         sources, target_date=target_date,
@@ -393,17 +394,19 @@ def fetch_github_radar_candidates(target_date: Optional[dt.date] = None) -> list
         excluded_urls=get_recent_featured_repo_urls(radar_selection.RECENT_FEATURED_DAYS),
         fetch_readme=fetch_readme, count_commits=count_commits, count_releases=count_releases,
         llm_call=lambda prompt: _claude(prompt, effort="low", max_tokens=6000),
+        head_commit=head_commit,
     )
     audit = result["audit"]
     ref = radar_selection.reference_time(target_date)
-    audit["collected_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    audit["collected_at"] = collected_at
+    audit["selected_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     audit["relax_check"] = (not result["selected"]
                             and radar_selection.previous_week_unpublished(_radar_dir() / "audit", ref))
     try:
-        audit_dir = _radar_dir() / "audit"
-        audit_dir.mkdir(parents=True, exist_ok=True)
-        (audit_dir / f"{ref.date().isoformat()}.json").write_text(
-            json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8")
+        # The selection record lives apart from the post: collection time, repository ids,
+        # README blob/commit sha, LLM verdict with reason code, quote and rationale, the quote
+        # check, scores and the star-farming rule inputs (see radar_selection.select_radar).
+        radar_selection.write_audit(_radar_dir() / "audit", ref, audit)
     except OSError as e:
         print(f"[DAILY_POST] Radar 선정 기록 저장 실패(무시하고 계속): {e}")
     print(f"[DAILY_POST] Radar 선정: 수집 {audit['collected']}개 → 기본 통과 {audit['after_basic']}개 → "
@@ -750,8 +753,8 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         # 공지됐다"를 지어냈다(2026-12-02 수동). 후보는 분야를 거르지 않으므로 분야를 적지 않는다.
         "당신은 개발자를 위한 오픈소스 큐레이터입니다. 아래 목록은 GitHub Search "
         "API에서 최근 30일 내 생성된 저장소 100개를 가져온 뒤, 코드가 오픈소스 라이선스·최근 "
-        "활동·README의 사용 예시를 확인하고, 성장 속도와 소유자·언어·주제 다양성으로 순위를 "
-        "매겨 선정한 실제 데이터입니다. 특정 국가에만 해당하는 프로젝트와 악의적 목적의 "
+        "활동·README의 사용 예시를 확인하고, 선정 점수와 소유자·언어·주제 다양성으로 골라 "
+        "선정 순서대로 나열한 실제 데이터입니다. 특정 국가에만 해당하는 프로젝트와 악의적 목적의 "
         "프로젝트는 제외했습니다.\n\n"
         f"{source_block}\n\n"
         "이 저장소들을 모두 소개하는 '이번 주 GitHub Radar' 브리핑을 한국어로 작성하세요.\n\n"
@@ -765,16 +768,26 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
         # 생성 5일째 저장소를 "이틀 만에 stars 13694"로 써서 탈락(2026-11-28).
         "- 기간을 말할 때는 '생성 후 일수' 값을 그대로 쓰고, 날짜를 직접 빼서 계산하지 마세요. "
         "그 기간에 stars가 '얼마 만에' 늘었다고 쓰지 말고 '생성 후 N일째 현재 stars M개'처럼 쓰세요.\n"
-        "- 각 항목은 무엇을 표방하는 프로젝트인지, 어떤 개발자가 살펴볼 만한지, 도입 전에 "
-        "무엇을 추가 확인해야 하는지를 3~4문장으로 구체적으로 설명하세요. 추천이나 실사용 "
-        "후기처럼 단정하지 마세요.\n"
+        "- 각 항목은 무엇을 표방하는 프로젝트인지, 어떤 일을 하는 개발자가 관심을 가질 이유가 "
+        "있는지, 도입 전에 무엇을 추가 확인해야 하는지를 3~4문장으로 구체적으로 설명하세요. "
+        "관심을 가질 이유는 README에 적힌 사실로 쓰고, 추천이나 실사용 후기처럼 단정하지 마세요.\n"
         "- 링크는 목록의 저장소 URL과 실제 evidence URL만 사용하세요.\n"
         # 2026-12-23 기준 v2: 직접 실행해 보지 않은 큐레이션임을 밝히고 판정은 내리지 않는다.
         "- 도입부에서 이번 주 선정 기준을 한 문장으로 밝히세요(최근 30일 내 생성, 오픈소스 "
-        "라이선스, 최근 활동, 사용 예시가 있는 저장소 중 성장 속도 순). 그리고 이 글은 "
-        "저장소 정보와 README 기준이며 직접 설치하거나 실행해 보지는 않았다는 점을 분명히 "
-        "쓰세요. '써 볼 만하다', '추천한다' 같은 판정은 내리지 말고, 관심 가질 만한 이유와 "
-        "도입 전 확인할 점까지만 쓰세요.\n"
+        "라이선스, 최근 활동, 사용 예시를 확인한 저장소 중에서 선정 점수로 골랐다는 것). "
+        "그리고 이 글은 저장소 정보와 README 기준이며 직접 설치하거나 실행해 보지는 않았다는 "
+        "점을 분명히 쓰세요.\n"
+        # 2026-12-26 첫 회차: "성장 속도 순으로 3건"이라 썼는데 점수 상한 동점을 누적 stars 로
+        # 풀어, 일평균 stars 856.0 이 863.0 보다 먼저 나왔다. 순서 문장은 코드가 넣는다(write_post).
+        "- 저장소는 위 목록 순서 그대로 다루세요. 나열 순서의 기준은 발행 단계에서 코드가 정확한 "
+        "문장으로 따로 넣으므로, 본문·제목·요약에 '성장 속도 순', '일평균 stars 순', 'stars가 "
+        "많은 순', '1위'처럼 순서나 순위의 기준을 설명하는 말을 쓰지 마세요.\n"
+        # 같은 회차: "들여다볼 만합니다", "참고가 될 만하지만", "살펴볼 만합니다"가 발행됐다.
+        "- 판정 표현을 쓰지 마세요. 직접 실행해 보지 않았으므로 '써 볼 만합니다', '들여다볼 "
+        "만합니다', '살펴볼 만합니다', '참고가 될 만합니다', '추천합니다', '시기상조로 보입니다'처럼 "
+        "쓸 만한지·이른지·적합한지에 대한 필자의 결론으로 문장을 끝내지 않습니다. 대신 '~을 다루는 "
+        "개발자가 볼 지점은 README의 ~입니다', '도입 전에 ~를 확인해야 합니다'처럼 관심을 가질 "
+        "이유와 확인할 점까지만 사실로 적으세요.\n"
         "- 도입부와 선정 기준을 포함해 1800~2600자 분량으로 쓰고, 모바일에서 읽기 쉽게 "
         "문단을 2~3문장 단위로 끊으세요.\n"
         "- 마지막에 '살펴볼 때 확인할 것' 소제목을 두고 라이선스, 유지보수 활동, 보안, "
@@ -790,7 +803,10 @@ def generate_draft_github_radar(sources: list[dict[str, Any]]) -> dict[str, Any]
     prompt += EVIDENCE_RULE + "\nFetched source data:\n" + json.dumps(sources, ensure_ascii=False)
     text = _claude(prompt, effort="medium")
     title, summary, body = _split_meta(text)
-    return {"title": title, "summary": summary, "body": body, "sources": evidence_sources(sources), "picked": None}
+    return {"title": title, "summary": summary, "body": body, "sources": evidence_sources(sources), "picked": None,
+            # Selection order with the fields the order sentence is built from (write_post).
+            "radar_order": [{k: s.get(k) for k in ("id", "title", "url", "stars", "stars_per_day", "trend_score")}
+                            for s in sources]}
 
 
 def generate_draft_news(sources: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1396,9 +1412,14 @@ def write_post(draft: dict[str, Any], content_type: str, target_date: dt.date) -
             else "실제 공개 API(GitHub/Hacker News)에서 가져온 데이터를"
         )
     )
+    # GitHub Radar 는 주 1회 토요일 발행이다(2026-12-26: "매일"로 나갔다).
+    cadence = "매주 토요일" if content_type == "github_radar" else "매일"
+    body = draft["body"]
+    if content_type == "github_radar":
+        body = insert_radar_order_note(body, draft.get("radar_order") or [])
     disclosure = (
         "> **자동 생성 안내**  \n"
-        f"> 이 글은 매일 정해진 시각에 {source_description} "
+        f"> 이 글은 {cadence} 정해진 시각에 {source_description} "
         "근거로 AI(Claude)가 자동으로 작성하고, 자동 검수(팩트·SEO·UX 기준)를 통과한 뒤 사람의 "
         "사전 검토 없이 자동 발행됩니다. 오류가 있을 수 있습니다.\n"
         "{: .notice--warning}\n\n"
@@ -1408,7 +1429,7 @@ def write_post(draft: dict[str, Any], content_type: str, target_date: dt.date) -
 
     runtime = json.loads(os.environ.get("TECHBLOG_RUNTIME", "null"))
     provenance = "<!-- generator-runtime: " + json.dumps(runtime) + " -->\n" if runtime else ""
-    path.write_text(frontmatter + disclosure + provenance + draft["body"] + footer, encoding="utf-8")
+    path.write_text(frontmatter + disclosure + provenance + body + footer, encoding="utf-8")
     return path
 
 
@@ -1528,6 +1549,71 @@ def find_accusing_slang(draft: dict[str, Any]) -> list[str]:
     return sorted({m.group() for l in lines for m in _ACCUSING_SLANG.finditer(l)})
 
 
+# GitHub Radar 는 직접 실행해 보지 않은 큐레이션이라 판정을 내리지 않는다(선정 기준 v2 12번).
+# 2026-12-26 첫 회차에 "들여다볼 만합니다", "참고가 될 만하지만", "살펴볼 만합니다"가 그대로 나갔다.
+# "관심 가질 만한 이유"처럼 판정이 아닌 표현은 걸리지 않게 동사를 한정한다.
+_RADAR_VERDICT_RE = re.compile(
+    r"(?:[가-힣]*볼|쓸|참고할|참고가\s*될|참고\s*삼을|도움이\s*될|주목할|추천할|고려할|검토할|도입할|활용할)"
+    r"\s*만\s*(?:하|합|한|해)[가-힣]*")
+# 나열 순서의 기준은 코드가 실제 정렬에서 만든 문장으로 넣는다(radar_selection.order_note).
+_RADAR_ORDER_CLAIM_RE = re.compile(
+    r"(?:성장\s*속도|증가\s*속도|(?:일평균\s*|누적\s*|총\s*)?(?:stars?|별\s*(?:개)?수))"
+    r"\s*(?:가|이)?\s*(?:높은|빠른|많은)?\s*순(?:으로|서(?:대로)?|위)?(?![가-힣])", re.IGNORECASE)
+
+
+def _radar_positions(body: str, order: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
+    """(first position in the body, repository) for each selected repository the body cites."""
+    low = body.lower()
+    found = []
+    for item in order:
+        url = (item.get("url") or "").rstrip("/").lower()
+        m = re.search(re.escape(url) + r"(?![\w.-])", low) if url else None
+        if m:
+            found.append((m.start(), item))
+    return found
+
+
+def radar_style_problem(draft: dict[str, Any]) -> str:
+    """Radar-only checks that need no model: verdict wording, a self-made claim about the
+    order, and repositories covered in an order other than the selection order."""
+    text = "\n".join(draft.get(k) or "" for k in ("title", "summary", "body"))
+    verdicts = sorted({m.group() for m in _RADAR_VERDICT_RE.finditer(text)})
+    if verdicts:
+        return f"판정 표현(직접 실행하지 않은 글): {verdicts}"
+    claims = sorted({m.group().strip() for m in _RADAR_ORDER_CLAIM_RE.finditer(text)})
+    if claims:
+        return f"본문이 나열 순서 기준을 직접 설명함(코드가 넣는 문장과 어긋날 수 있음): {claims}"
+    positions = [pos for pos, _ in _radar_positions(draft.get("body") or "", draft.get("radar_order") or [])]
+    if positions != sorted(positions):
+        return "저장소를 다룬 순서가 선정 순서와 다름"
+    return ""
+
+
+def insert_radar_order_note(body: str, order: list[dict[str, Any]]) -> str:
+    """Put the code-built order sentence at the end of the introduction, i.e. before the
+    first heading that names a selected repository. Built from the repositories the body
+    actually covers, in the order it covers them."""
+    covered = [item for _, item in sorted(_radar_positions(body, order), key=lambda x: x[0])]
+    note = radar_selection.order_note(covered)
+    if not note:
+        return body
+    full = [(item.get("title") or "").lower() for item in covered if item.get("title")]
+    bare = [n.rsplit("/", 1)[-1] for n in full if len(n.rsplit("/", 1)[-1]) >= 3]
+    lines = body.split("\n")
+    headings = [i for i, line in enumerate(lines) if line.startswith("## ")]
+    at = None
+    for names in (full, bare):  # "owner/name" first; a bare name only when no heading has the full one
+        at = next((i for i in headings if any(n in lines[i].lower() for n in names)), None)
+        if at is not None:
+            break
+    if at is None:
+        at = headings[1] if len(headings) > 1 else None
+    if at is None:
+        return note + "\n\n" + body
+    head = "\n".join(lines[:at]).rstrip("\n")
+    return (head + "\n\n" if head else "") + note + "\n\n" + "\n".join(lines[at:])
+
+
 def _code_check_problem(draft: dict[str, Any], content_type: str) -> str:
     """검수 호출 전에 코드로 거르는 결함. 문제가 없으면 빈 문자열."""
     # Research adds only URLs actually fetched. Never allow all candidate URLs for TIL.
@@ -1546,6 +1632,10 @@ def _code_check_problem(draft: dict[str, Any], content_type: str) -> str:
         return f"단어 중간 언어 혼입 감지: {broken_words}"
     if any(s.get("url") for s in draft["sources"]) and not used_sources(draft["body"], draft["sources"]):
         return "본문 출처 인용 누락"
+    if content_type == "github_radar":
+        problem = radar_style_problem(draft)
+        if problem:
+            return problem
     # README를 쓰고도 README URL을 안 붙이면 체크리스트가 공식출처 FAIL을 낸다(2026-10-23 실행 1회차).
     readme = _readme_url(draft.get("picked")) if content_type == "til" else ""
     if readme and normalized_url(readme) not in body_urls(draft["body"]):
@@ -1835,6 +1925,14 @@ def run(target_date: Optional[dt.date] = None) -> str:
                                                _last_radar_selection, target_date)
             except OSError as e:
                 print(f"[DAILY_POST] Radar 발행 이력 저장 실패(다음 주 중복 방지는 글 본문 기준으로 동작): {e}")
+            try:
+                radar_selection.record_publication(
+                    _radar_dir() / "audit", radar_selection.reference_time(target_date),
+                    post=path.name, published_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                    evidence=[{"name": s.get("title") or "", "url": s["url"]}
+                              for s in draft.get("sources") or [] if "/blob/" in (s.get("url") or "")])
+            except (OSError, ValueError) as e:
+                print(f"[DAILY_POST] Radar 선정 기록에 발행 글 연결 실패(무시): {e}")
         return "published"
     except Exception as e:
         print(f"[DAILY_POST] git 발행 실패: {e}")

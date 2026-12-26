@@ -55,6 +55,17 @@ _GENERIC_TOPICS = frozenset({
 
 LLM_VERDICTS = ("PASS", "EXCLUDE", "UNKNOWN")
 LLM_REASONS = ("ok", "dark_project", "country_bound", "not_developer_tool", "unclear")
+# Audit-only labels: what the LLM weighed without it deciding the verdict. They never change
+# a verdict; they exist so a borderline PASS (lab-only radio code, dual-use security tools)
+# leaves a written reason behind.
+LLM_CONCERNS = ("dark_project", "country_bound", "not_developer_tool", "legal_or_regulatory")
+RATIONALE_MAX_CHARS = 400
+AUDIT_SCHEMA = 2
+CRITERIA_VERSION = "v2 (2026-12-23)"
+SCORE_CAP = 2.0
+# Order of every ranking step. Total stars before the id is the 2026-12-23 decision (7198d7d):
+# the score caps at SCORE_CAP, so ties are the normal case for fast-growing repositories.
+SORT_KEY = ("trend_score desc", "stars desc", "id asc")
 
 _MIRROR_RE = re.compile(
     r"\b(mirror(?:ed)?\s+(?:of|from)|unofficial\s+mirror|clone\s+of|copy\s+of|backup\s+of|"
@@ -144,25 +155,82 @@ def score(source: dict[str, Any], ref: dt.datetime, recent_topics: set[str]) -> 
     age_days = max(1, (ref - created).days)
     pushed_days_ago = max(0, (ref - pushed).days)
     stars_per_day = int(source.get("stars") or 0) / age_days
-    value = min(math.log10(1 + stars_per_day), 2.0)
-    if pushed_days_ago <= 7:
-        value += 0.15
-    if recent_topics & set(topic_tags(source)):
-        value -= 0.3
+    growth = min(math.log10(1 + stars_per_day), SCORE_CAP)
+    push_bonus = 0.15 if pushed_days_ago <= 7 else 0.0
+    topic_penalty = -0.3 if recent_topics & set(topic_tags(source)) else 0.0
+    value = growth + push_bonus + topic_penalty
     out = dict(source)
     out.update({"age_days": age_days, "stars_per_day": round(stars_per_day, 1),
-                "trend_score": round(value, 4)})
+                "trend_score": round(value, 4),
+                # Kept for the audit file only; the sum above is the score.
+                "score_parts": {"growth": round(growth, 4), "capped": growth >= SCORE_CAP,
+                                "push_bonus": push_bonus, "topic_penalty": topic_penalty}})
     return out
+
+
+def rank_key(cand: dict[str, Any]) -> tuple[float, int, Any]:
+    """SORT_KEY as a sort key: score, then total stars, then the numeric repository id."""
+    return (-cand["trend_score"], -int(cand.get("stars") or 0), cand["id"])
+
+
+def order_basis(selected: list[dict[str, Any]]) -> dict[str, Any]:
+    """What decided the published order. `decided_by[i]` says why item i comes before
+    item i+1 ("score", "stars" or "id"); `differs_from_stars_per_day` is True when a reader
+    comparing the stars/day figures would see them out of order."""
+    decided_by = []
+    for a, b in zip(selected, selected[1:]):
+        if a.get("trend_score") != b.get("trend_score"):
+            decided_by.append("score")
+        elif int(a.get("stars") or 0) != int(b.get("stars") or 0):
+            decided_by.append("stars")
+        else:
+            decided_by.append("id")
+    rates = [c.get("stars_per_day") or 0 for c in selected]
+    return {"sort_key": list(SORT_KEY), "decided_by": decided_by,
+            "differs_from_stars_per_day": any(x < y for x, y in zip(rates, rates[1:]))}
+
+
+def order_note(selected: list[dict[str, Any]]) -> str:
+    """The reader-facing sentence about the order, built from the actual sort so the text
+    can never disagree with it (2026-12-26: the post said "by growth rate" while a tie on
+    the capped score had been broken by total stars)."""
+    if len(selected) < 2:
+        return ""
+    basis = order_basis(selected)
+    by = basis["decided_by"]
+    parts = ["나열 순서는 선정 점수가 높은 순입니다. 선정 점수는 생성 후 일평균 stars를 로그로 "
+             "환산한 값에 최근 push 여부와 최근 소개한 주제와의 겹침을 반영한 것으로, 일평균 "
+             "stars가 약 100개를 넘으면 상한에 걸려 같은 값이 됩니다."]
+    if by and all(b != "score" for b in by):
+        parts.append(f"이번 주 {len(selected)}건은 점수가 모두 같아 누적 stars가 많은 순으로 적었습니다.")
+    elif any(b != "score" for b in by):
+        parts.append("이번 주에는 점수가 같은 저장소가 있어, 같은 점수 안에서는 누적 stars가 많은 순으로 적었습니다.")
+    if "id" in by:
+        parts.append("누적 stars까지 같은 저장소는 GitHub 저장소 ID가 작은 쪽을 먼저 적었습니다.")
+    if basis["differs_from_stars_per_day"]:
+        parts.append("그래서 나열 순서가 일평균 stars 순서와 다릅니다.")
+    return " ".join(parts)
+
+
+def star_farming_check(stars_per_day: float, *, releases: Optional[int], commits: Optional[int],
+                       has_example: bool) -> dict[str, Any]:
+    """The star-farming hold rule with its inputs, for the audit file.
+    >=200 stars/day and at least two of: no release/tag, <5 commits, no usage example.
+    A count that could not be fetched (None) never counts against the repository."""
+    applied = stars_per_day >= STAR_FARM_STARS_PER_DAY
+    signs = {"no_release_or_tag": releases == 0,
+             "under_5_commits": commits is not None and commits < 5,
+             "no_usage_example": not has_example}
+    return {"applied": applied, "threshold": STAR_FARM_STARS_PER_DAY,
+            "stars_per_day": stars_per_day, "releases_and_tags": releases, "commits": commits,
+            "has_usage_example": has_example, "signs": signs,
+            "hold": applied and sum(signs.values()) >= 2}
 
 
 def star_farming_hold(stars_per_day: float, *, releases: Optional[int], commits: Optional[int],
                       has_example: bool) -> bool:
-    """>=200 stars/day and at least two of: no release/tag, <5 commits, no usage example.
-    A count that could not be fetched (None) never counts against the repository."""
-    if stars_per_day < STAR_FARM_STARS_PER_DAY:
-        return False
-    signs = [releases == 0, commits is not None and commits < 5, not has_example]
-    return sum(signs) >= 2
+    return star_farming_check(stars_per_day, releases=releases, commits=commits,
+                              has_example=has_example)["hold"]
 
 
 # ── LLM veto ───────────────────────────────────────────────────────────
@@ -203,8 +271,17 @@ def build_llm_prompt(candidates: list[dict[str, Any]]) -> str:
         "re-upload of an older project, and use UNKNOWN when unsure.\n\n"
         'Every verdict needs "quote": one sentence copied EXACTLY from that repository\'s README '
         "(at least 20 characters) that supports it.\n"
+        # Audit-only fields (2026-12-26). They are stored, never used to select.
+        'Also give "rationale": one or two plain sentences on why you chose this verdict, and '
+        '"concerns": the list of things you weighed that did NOT decide the verdict, from '
+        "dark_project, country_bound, not_developer_tool, legal_or_regulatory (radio, telecom, "
+        "export, licensing or similar rules a user could break); use [] when there are none. "
+        "When concerns is not empty, the rationale must say why the verdict still stands. "
+        "These two fields are a record only: decide the verdict by the rules above, exactly as "
+        "if they were not asked for.\n"
         'Reply with ONLY a JSON array: [{"id": <number>, "verdict": "PASS|EXCLUDE|UNKNOWN", '
-        '"reason": "ok|dark_project|country_bound|not_developer_tool|unclear", "quote": "..."}]\n\n'
+        '"reason": "ok|dark_project|country_bound|not_developer_tool|unclear", "quote": "...", '
+        '"rationale": "...", "concerns": []}]\n\n'
         + "\n\n".join(blocks))
 
 
@@ -221,20 +298,33 @@ def parse_llm_verdicts(raw: str, candidates: list[dict[str, Any]]) -> dict[int, 
     if not isinstance(items, list):
         raise ValueError("LLM reply is not a list")
     readmes = {c["id"]: _norm((c.get("readme_text") or "")[:README_LLM_CHARS]) for c in candidates}
-    result: dict[int, dict[str, str]] = {}
+    result: dict[int, dict[str, Any]] = {}
     for item in items:
         if not isinstance(item, dict) or item.get("id") not in readmes or item["id"] in result:
             continue
         verdict, reason = str(item.get("verdict")), str(item.get("reason"))
         quote = _norm(str(item.get("quote") or ""))
+        # What the LLM said, kept beside what the code made of it (audit only).
+        concerns = item.get("concerns") if isinstance(item.get("concerns"), list) else []
+        said = {"llm_verdict": verdict, "llm_reason": reason,
+                "rationale": re.sub(r"\s+", " ", str(item.get("rationale") or "")).strip()[:RATIONALE_MAX_CHARS],
+                "concerns": [c for c in LLM_CONCERNS if c in concerns]}
         if verdict not in LLM_VERDICTS or reason not in LLM_REASONS:
-            result[item["id"]] = {"verdict": "UNKNOWN", "reason": "bad_format", "quote": ""}
-        elif len(quote) < 20 or quote not in readmes[item["id"]]:
-            result[item["id"]] = {"verdict": "UNKNOWN", "reason": "quote_unverified", "quote": quote}
+            result[item["id"]] = {"verdict": "UNKNOWN", "reason": "bad_format", "quote": "",
+                                  "quote_check": "not_checked", **said}
+        elif len(quote) < 20:
+            result[item["id"]] = {"verdict": "UNKNOWN", "reason": "quote_unverified", "quote": quote,
+                                  "quote_check": "too_short", **said}
+        elif quote not in readmes[item["id"]]:
+            result[item["id"]] = {"verdict": "UNKNOWN", "reason": "quote_unverified", "quote": quote,
+                                  "quote_check": "not_in_readme", **said}
         else:
-            result[item["id"]] = {"verdict": verdict, "reason": reason, "quote": quote}
+            result[item["id"]] = {"verdict": verdict, "reason": reason, "quote": quote,
+                                  "quote_check": "verified", **said}
     for cid in readmes:
-        result.setdefault(cid, {"verdict": "UNKNOWN", "reason": "missing", "quote": ""})
+        result.setdefault(cid, {"verdict": "UNKNOWN", "reason": "missing", "quote": "",
+                                "quote_check": "not_checked", "llm_verdict": "", "llm_reason": "",
+                                "rationale": "", "concerns": []})
     return result
 
 
@@ -288,12 +378,15 @@ def select_radar(
     sources: list[dict[str, Any]], *, target_date: dt.date, history: list[dict[str, Any]],
     excluded_urls: set[str], fetch_readme: Fetcher, count_commits: Fetcher,
     count_releases: Fetcher, llm_call: Callable[[str], str],
+    head_commit: Optional[Fetcher] = None,
 ) -> dict[str, Any]:
     """Run the whole selection. Returns {"selected": [...], "audit": {...}}.
 
-    fetch_readme(repo) -> {"text", "sha", "url"} or None; count_commits / count_releases
-    (repo) -> int or None; llm_call(prompt) -> str. llm_call is invoked at most once; if it
-    raises, the exception propagates and nothing may be published.
+    fetch_readme(repo) -> {"text", "sha", "url", "path"} or None; count_commits /
+    count_releases (repo) -> int or None; llm_call(prompt) -> str. llm_call is invoked at
+    most once; if it raises, the exception propagates and nothing may be published.
+    head_commit(repo) -> commit sha or None is audit-only (which commit the README was
+    read at) and must not make a network call of its own.
     """
     ref = reference_time(target_date)
     excluded_ids = {h["id"] for h in history if _is_recent(h.get("date", ""), ref, RECENT_FEATURED_DAYS)}
@@ -302,8 +395,14 @@ def select_radar(
     excluded = {u.rstrip("/.").lower() for u in excluded_urls}
     excluded_names = {u.rsplit("/", 1)[-1] for u in excluded if "/" in u}
     log: dict[str, int] = {}
-    audit: dict[str, Any] = {"reference": ref.isoformat(), "collected": len(sources),
-                             "excluded": log, "candidates": []}
+    star_checks: list[dict[str, Any]] = []
+    audit: dict[str, Any] = {"schema": AUDIT_SCHEMA, "criteria": CRITERIA_VERSION,
+                             "reference": ref.isoformat(), "collected": len(sources),
+                             "excluded": log, "candidates": [],
+                             "star_farming": {
+                                 "rule": ">=200 stars/day and two or more of: no release or tag, "
+                                         "under 5 commits, no install/usage example in the README",
+                                 "threshold": STAR_FARM_STARS_PER_DAY, "checked": star_checks}}
 
     survivors = []
     seen_ids: set[Any] = set()
@@ -321,8 +420,8 @@ def select_radar(
 
     def order(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Ties are common (the score caps at 2.0): more total stars first, repo id last so
-        # the result is deterministic.
-        return sorted(items, key=lambda s: (-s["trend_score"], -int(s.get("stars") or 0), s["id"]))
+        # the result is deterministic. order_note() describes exactly this key to readers.
+        return sorted(items, key=rank_key)
 
     pool = []
     for cand in order(survivors)[:README_POOL]:
@@ -335,14 +434,20 @@ def select_radar(
             _bump(log, reason)
             continue
         cand.update({"readme_text": readme["text"], "readme_sha": readme.get("sha", ""),
-                     "readme_url": readme.get("url", "")})
-        if cand["stars_per_day"] >= STAR_FARM_STARS_PER_DAY:
-            releases = count_releases(cand["title"])
-            commits = count_commits(cand["title"])
-            if star_farming_hold(cand["stars_per_day"], releases=releases, commits=commits,
-                                 has_example=True):
-                _bump(log, "star_farming_hold")
-                continue
+                     "readme_url": readme.get("url", ""), "readme_path": readme.get("path", "")})
+        # has_example is True here by construction: a README without an install/usage example
+        # was already dropped above as no_usage_example.
+        check = star_farming_check(cand["stars_per_day"], releases=None, commits=None, has_example=True)
+        if check["applied"]:
+            cand["releases"] = count_releases(cand["title"])
+            cand["commits"] = count_commits(cand["title"])
+            check = star_farming_check(cand["stars_per_day"], releases=cand["releases"],
+                                       commits=cand["commits"], has_example=True)
+            star_checks.append({"id": cand["id"], "name": cand["title"], **check})
+        cand["star_farming"] = check
+        if check["hold"]:
+            _bump(log, "star_farming_hold")
+            continue
         pool.append(cand)
     audit["after_readme"] = len(pool)
 
@@ -357,22 +462,34 @@ def select_radar(
         if len(llm_pool) >= LLM_POOL:
             break
     for cand in llm_pool:
-        commits = count_commits(cand["title"])
+        # Already counted for the star-farming check when the repository is over 200 stars/day.
+        commits = cand["commits"] if "commits" in cand else count_commits(cand["title"])
         cand["commits"] = commits
         cand["history_suspect"] = bool(commits is not None and commits > HISTORY_SUSPECT_COMMITS
                                        and cand["age_days"] <= 30)
+        sha = head_commit(cand["title"]) if head_commit else None
+        cand["head_commit_sha"] = sha or ""
 
     passed: list[dict[str, Any]] = []
     if llm_pool:
         verdicts = parse_llm_verdicts(llm_call(build_llm_prompt(llm_pool)), llm_pool)
-        for cand in llm_pool:
+        for rank, cand in enumerate(llm_pool, 1):
             v = verdicts[cand["id"]]
             cand["verdict"] = v
+            sha, path = cand["head_commit_sha"], cand.get("readme_path") or ""
             audit["candidates"].append({
-                "id": cand["id"], "name": cand["title"], "score": cand["trend_score"],
-                "readme_sha": cand.get("readme_sha", ""), "verdict": v["verdict"],
-                "reason": v["reason"], "quote": v["quote"], "commits": cand.get("commits"),
-                "history_suspect": cand["history_suspect"]})
+                "id": cand["id"], "name": cand["title"], "rank": rank,
+                "score": cand["trend_score"], "score_parts": cand["score_parts"],
+                "stars": int(cand.get("stars") or 0), "stars_per_day": cand["stars_per_day"],
+                "age_days": cand["age_days"],
+                # readme_sha is the README blob; head_commit_sha is the commit it was read at.
+                "readme_sha": cand.get("readme_sha", ""), "head_commit_sha": sha,
+                "readme_permalink": f"https://github.com/{cand['title']}/blob/{sha}/{path}" if sha and path else "",
+                "verdict": v["verdict"], "reason": v["reason"], "quote": v["quote"],
+                "quote_check": v["quote_check"], "llm_verdict": v["llm_verdict"],
+                "llm_reason": v["llm_reason"], "rationale": v["rationale"], "concerns": v["concerns"],
+                "commits": cand.get("commits"), "history_suspect": cand["history_suspect"],
+                "star_farming": cand["star_farming"]})
             if v["verdict"] == "PASS":
                 passed.append(cand)
             else:
@@ -382,13 +499,18 @@ def select_radar(
         selected = []
     for cand in selected:
         cand.pop("readme_text", None)  # the post pipeline fetches its own evidence
-    audit["selected"] = [{"id": c["id"], "name": c["title"], "topics": topic_tags(c)} for c in selected]
+    audit["selected"] = [{"id": c["id"], "name": c["title"], "topics": topic_tags(c),
+                          "score": c["trend_score"], "stars": int(c.get("stars") or 0),
+                          "stars_per_day": c["stars_per_day"]} for c in selected]
+    audit["order"] = {**order_basis(selected), "note": order_note(selected)}
     return {"selected": selected, "audit": audit}
 
 
 # ── GitHub helpers (real network; injected in production) ──────────────
 
-def make_github_fetchers(github_get: Callable[..., Any]) -> tuple[Fetcher, Fetcher, Fetcher]:
+def make_github_fetchers(github_get: Callable[..., Any]) -> tuple[Fetcher, Fetcher, Fetcher, Fetcher]:
+    heads: dict[str, str] = {}
+
     def fetch_readme(repo: str) -> Optional[dict[str, str]]:
         resp = github_get(f"https://api.github.com/repos/{repo}/readme")
         if resp.status_code == 404:
@@ -396,17 +518,25 @@ def make_github_fetchers(github_get: Callable[..., Any]) -> tuple[Fetcher, Fetch
         resp.raise_for_status()
         data = resp.json()
         text = base64.b64decode(data.get("content") or "").decode("utf-8", "replace")
-        return {"text": text, "sha": data.get("sha", ""), "url": data.get("html_url", "")}
+        return {"text": text, "sha": data.get("sha", ""), "url": data.get("html_url", ""),
+                "path": data.get("path", "")}
 
     def count_commits(repo: str) -> Optional[int]:
         try:
             resp = github_get(f"https://api.github.com/repos/{repo}/commits", params={"per_page": 1})
             if resp.status_code != 200:
                 return None
+            items = resp.json()
+            if items and isinstance(items[0], dict) and items[0].get("sha"):
+                heads[repo] = str(items[0]["sha"])  # newest commit: free by-product for the audit
             last = re.search(r'[?&]page=(\d+)>; rel="last"', resp.headers.get("Link", ""))
-            return int(last.group(1)) if last else len(resp.json())
+            return int(last.group(1)) if last else len(items)
         except Exception:
             return None
+
+    def head_commit(repo: str) -> Optional[str]:
+        """Newest commit seen by count_commits. No request of its own (API quota)."""
+        return heads.get(repo)
 
     def count_releases(repo: str) -> Optional[int]:
         try:
@@ -420,7 +550,7 @@ def make_github_fetchers(github_get: Callable[..., Any]) -> tuple[Fetcher, Fetch
         except Exception:
             return None
 
-    return fetch_readme, count_commits, count_releases
+    return fetch_readme, count_commits, count_releases, head_commit
 
 
 # ── history / audit files ──────────────────────────────────────────────
@@ -456,3 +586,26 @@ def previous_week_unpublished(audit_dir, ref: dt.datetime) -> bool:
     except (OSError, ValueError):
         return False
     return not data.get("selected")
+
+
+def audit_path(audit_dir, ref: dt.datetime):
+    return audit_dir / f"{ref.date().isoformat()}.json"
+
+
+def write_audit(audit_dir, ref: dt.datetime, audit: dict[str, Any]) -> None:
+    """One file per target week, kept apart from the post (inside .git, never pushed)."""
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    path = audit_path(audit_dir, ref)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+def record_publication(audit_dir, ref: dt.datetime, *, post: str, published_at: str,
+                       evidence: list[dict[str, str]]) -> None:
+    """After a successful push: which post this selection became and the README permalinks
+    (commit-pinned) the post cites, so the selection can be re-checked after the README moves on."""
+    path = audit_path(audit_dir, ref)
+    audit = json.loads(path.read_text(encoding="utf-8"))
+    audit["published"] = {"post": post, "published_at": published_at, "evidence": evidence}
+    write_audit(audit_dir, ref, audit)

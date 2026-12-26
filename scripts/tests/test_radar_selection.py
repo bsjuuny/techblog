@@ -26,7 +26,7 @@ def repo(rid, owner, name, *, stars=400, age=5, pushed=1, language="Python", top
 
 
 def run_select(sources, *, history=(), excluded_urls=(), readmes=None, verdicts=None,
-               commits=None, releases=1, llm_error=None):
+               commits=None, releases=1, llm_error=None, extra=None, heads=None):
     readmes = readmes or {}
     calls = {"llm": 0, "prompt": ""}
 
@@ -45,13 +45,15 @@ def run_select(sources, *, history=(), excluded_urls=(), readmes=None, verdicts=
                 rid = int(line.split('"')[1])
                 v = (verdicts or {}).get(rid, ("PASS", "ok"))
                 out.append({"id": rid, "verdict": v[0], "reason": v[1],
-                            "quote": "A tool that does a real job for developers."})
+                            "quote": "A tool that does a real job for developers.",
+                            **(extra or {}).get(rid, {})})
         return json.dumps(out)
 
     result = rs.select_radar(
         list(sources), target_date=SAT, history=list(history), excluded_urls=set(excluded_urls),
         fetch_readme=fetch_readme, count_commits=lambda n: (commits or {}).get(n, 20),
-        count_releases=lambda n: releases, llm_call=llm)
+        count_releases=lambda n: releases, llm_call=llm,
+        head_commit=(lambda n: heads.get(n)) if heads is not None else None)
     return result, calls
 
 
@@ -173,6 +175,32 @@ class LlmVerdictTests(unittest.TestCase):
         self.assertIn("DATA", prompt)
 
 
+class OrderNoteTests(unittest.TestCase):
+    def picks(self, *rows):
+        return [{"id": i, "title": f"o{i}/r{i}", "trend_score": score, "stars": stars, "stars_per_day": rate}
+                for i, (score, stars, rate) in enumerate(rows, 1)]
+
+    def test_distinct_scores_need_no_tie_sentence(self):
+        note = rs.order_note(self.picks((2.15, 900, 180.0), (1.9, 400, 60.0), (1.2, 100, 12.0)))
+        self.assertIn("선정 점수가 높은 순", note)
+        self.assertNotIn("점수가", note.split("상한에 걸려 같은 값이 됩니다.")[1])
+
+    def test_partial_tie_and_id_tiebreak_are_spelled_out(self):
+        note = rs.order_note(self.picks((2.15, 900, 300.0), (2.15, 900, 450.0), (1.2, 100, 12.0)))
+        self.assertIn("점수가 같은 저장소가 있어", note)
+        self.assertIn("저장소 ID가 작은 쪽", note)
+        self.assertIn("일평균 stars 순서와 다릅니다", note)
+
+    def test_order_that_matches_stars_per_day_does_not_claim_a_difference(self):
+        note = rs.order_note(self.picks((2.15, 900, 450.0), (2.15, 800, 300.0)))
+        self.assertIn("2건은 점수가 모두 같아", note)
+        self.assertNotIn("다릅니다", note)
+
+    def test_single_or_no_pick_has_no_note(self):
+        self.assertEqual(rs.order_note(self.picks((2.0, 1, 1.0))), "")
+        self.assertEqual(rs.order_note([]), "")
+
+
 class DiversityTests(unittest.TestCase):
     def test_owner_language_and_topic_limits_with_logged_reasons(self):
         ranked = [
@@ -216,6 +244,47 @@ class PipelineTests(unittest.TestCase):
                    repo(5, "o5", "x", stars=900, language="Java"), repo(7, "o7", "w", stars=700, language="C")]
         result, _ = run_select(sources)
         self.assertEqual([c["id"] for c in result["selected"]], [3, 5, 9])
+
+    def test_audit_records_what_decided_the_order(self):
+        # Capped and tied scores: total stars decide, so stars/day can look out of order.
+        sources = [repo(1, "o1", "a", stars=11599, age=8, language="C"),
+                   repo(2, "o2", "b", stars=11128, age=13, language="Rust"),
+                   repo(3, "o3", "c", stars=7767, age=9, language="Go")]
+        result, _ = run_select(sources)
+        self.assertEqual([c["id"] for c in result["selected"]], [1, 2, 3])
+        order = result["audit"]["order"]
+        self.assertEqual(order["sort_key"], ["trend_score desc", "stars desc", "id asc"])
+        self.assertEqual(order["decided_by"], ["stars", "stars"])
+        self.assertTrue(order["differs_from_stars_per_day"])
+        self.assertIn("점수가 모두 같아 누적 stars가 많은 순", order["note"])
+        self.assertIn("일평균 stars 순서와 다릅니다", order["note"])
+        self.assertNotIn("성장 속도 순", order["note"])
+
+    def test_audit_keeps_score_parts_commit_and_llm_reasoning(self):
+        result, _ = run_select(
+            self.sources(), heads={"o1/a": "c0ffee"},
+            extra={1: {"rationale": "Lab-only radio  research code,\nnot an attack tool.",
+                       "concerns": ["dark_project", "legal_or_regulatory", "made_up"]}})
+        first = result["audit"]["candidates"][0]
+        self.assertEqual((first["id"], first["rank"], first["quote_check"]), (1, 1, "verified"))
+        self.assertEqual((first["llm_verdict"], first["llm_reason"]), ("PASS", "ok"))
+        self.assertEqual(first["rationale"], "Lab-only radio research code, not an attack tool.")
+        self.assertEqual(first["concerns"], ["dark_project", "legal_or_regulatory"])
+        self.assertEqual(first["head_commit_sha"], "c0ffee")
+        self.assertEqual(first["readme_sha"], "sha-o1/a")
+        parts = first["score_parts"]
+        self.assertEqual(round(parts["growth"] + parts["push_bonus"] + parts["topic_penalty"], 4), first["score"])
+        second = result["audit"]["candidates"][1]
+        self.assertEqual((second["rationale"], second["concerns"], second["head_commit_sha"]), ("", [], ""))
+        self.assertEqual(result["audit"]["schema"], rs.AUDIT_SCHEMA)
+
+    def test_audit_keeps_the_llm_answer_when_the_quote_fails(self):
+        sources = self.sources()
+        result, _ = run_select(sources, readmes={"o1/a": "# Other\nCompletely different text.\n```\nnpm i x\n```\n"})
+        first = next(c for c in result["audit"]["candidates"] if c["id"] == 1)
+        self.assertEqual((first["verdict"], first["reason"], first["quote_check"]),
+                         ("UNKNOWN", "quote_unverified", "not_in_readme"))
+        self.assertEqual((first["llm_verdict"], first["llm_reason"]), ("PASS", "ok"))
 
     def test_llm_exclusions_are_logged_and_not_replaced_outside_pool(self):
         result, _ = run_select(self.sources(), verdicts={1: ("EXCLUDE", "country_bound"),
@@ -263,6 +332,32 @@ class PipelineTests(unittest.TestCase):
         result, _ = run_select(sources, releases=0, commits={"o1/hype": 2})
         self.assertNotIn("o1/hype", names(result))
         self.assertEqual(result["audit"]["excluded"]["star_farming_hold"], 1)
+        checked = result["audit"]["star_farming"]["checked"]
+        self.assertEqual([c["name"] for c in checked], ["o1/hype"])  # only >=200 stars/day
+        held = checked[0]
+        self.assertEqual((held["hold"], held["releases_and_tags"], held["commits"]), (True, 0, 2))
+        self.assertEqual(held["signs"], {"no_release_or_tag": True, "under_5_commits": True,
+                                         "no_usage_example": False})
+
+    def test_star_farming_rule_is_recorded_when_it_does_not_hold(self):
+        calls = []
+        sources = [repo(1, "o1", "fast", stars=3000, age=5), repo(2, "o2", "b"), repo(3, "o3", "c")]
+        commits = {"o1/fast": 62}
+        result = rs.select_radar(
+            sources, target_date=SAT, history=[], excluded_urls=set(),
+            fetch_readme=lambda n: {"text": README, "sha": "s", "url": "u"},
+            count_commits=lambda n: calls.append(n) or commits.get(n, 20),
+            count_releases=lambda n: 0,
+            llm_call=lambda prompt: json.dumps([
+                {"id": i, "verdict": "PASS", "reason": "ok",
+                 "quote": "A tool that does a real job for developers."} for i in (1, 2, 3)]))
+        self.assertIn("o1/fast", names(result))
+        check = result["audit"]["candidates"][0]["star_farming"]
+        self.assertEqual((check["applied"], check["hold"], check["commits"]), (True, False, 62))
+        self.assertTrue(check["signs"]["no_release_or_tag"])  # one sign only: not held
+        slow = next(c for c in result["audit"]["candidates"] if c["id"] == 2)["star_farming"]
+        self.assertEqual((slow["applied"], slow["hold"]), (False, False))
+        self.assertEqual(calls.count("o1/fast"), 1)  # commits counted once, reused for the LLM pool
 
     def test_history_suspect_is_flagged_for_the_llm(self):
         sources = self.sources()
@@ -294,6 +389,40 @@ class HistoryFileTests(unittest.TestCase):
             self.assertEqual(rs.load_history(path), [])
             path.write_text("{broken", encoding="utf-8")
             self.assertEqual(rs.load_history(path), [])
+
+    def test_publication_is_linked_into_the_audit_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audit_dir = Path(tmp) / "audit"
+            rs.write_audit(audit_dir, REF, {"selected": [{"id": 1}], "candidates": []})
+            rs.record_publication(audit_dir, REF, post="2026-12-26-github-radar-x.md",
+                                  published_at="2026-12-25T18:26:03+00:00",
+                                  evidence=[{"name": "o/x — official_readme",
+                                             "url": "https://github.com/o/x/blob/abc123/README.md"}])
+            data = json.loads(rs.audit_path(audit_dir, REF).read_text(encoding="utf-8"))
+            self.assertEqual(data["selected"], [{"id": 1}])
+            self.assertEqual(data["published"]["post"], "2026-12-26-github-radar-x.md")
+            self.assertIn("/blob/abc123/", data["published"]["evidence"][0]["url"])
+            self.assertEqual([p.name for p in audit_dir.iterdir()], ["2026-12-26.json"])
+
+    def test_github_fetchers_expose_the_head_commit_without_an_extra_request(self):
+        requested = []
+
+        class Resp:
+            status_code = 200
+            headers = {"Link": '<https://api.github.com/x?per_page=1&page=62>; rel="last"'}
+
+            def json(self):
+                return [{"sha": "9d2c0de"}]
+
+        def get(url, params=None):
+            requested.append(url)
+            return Resp()
+
+        _readme, count_commits, _releases, head_commit = rs.make_github_fetchers(get)
+        self.assertIsNone(head_commit("o/x"))
+        self.assertEqual(count_commits("o/x"), 62)
+        self.assertEqual(head_commit("o/x"), "9d2c0de")
+        self.assertEqual(len(requested), 1)
 
     def test_two_empty_weeks_in_a_row_are_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
