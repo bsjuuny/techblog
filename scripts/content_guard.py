@@ -230,7 +230,7 @@ def self_check() -> None:
 
 # ── 개인정보 형식 ──────────────────────────────────────────────────────
 
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")
 _RESERVED_DOMAIN_RE = re.compile(r"(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|local|localhost)$", re.IGNORECASE)
 # logo@2x.png, 패키지@9.0.0-alpha.next 는 메일 주소가 아니다.
 _FILE_OR_VERSION_RE = re.compile(r"\d+x\.|\d+\.\d+")
