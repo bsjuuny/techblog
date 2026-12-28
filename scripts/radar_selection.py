@@ -243,12 +243,16 @@ def build_llm_prompt(candidates: list[dict[str, Any]]) -> str:
     blocks = []
     for c in candidates:
         readme = (c.get("readme_text") or "")[:README_LLM_CHARS]
-        readme = re.sub(r"</?readme", "<\\/readme", readme, flags=re.IGNORECASE)
+        readme = re.sub(r"</?(readme|repo)", r"<\\/\1", readme, flags=re.IGNORECASE)
+        # Name, topics and description come from the repository owner too: keep them from
+        # closing the data tags or breaking out of their line.
+        description = re.sub(r"[<>]", " ", " ".join((c.get("description") or "").split()))
+        topics = re.sub(r'[<>"]', " ", ",".join(c.get("topics") or []))
         blocks.append(
             f'<repo id="{c["id"]}" name="{c["title"]}" language="{c.get("language") or "n/a"}" '
-            f'topics="{",".join(c.get("topics") or [])}" '
+            f'topics="{topics}" '
             f'possible_history_import="{bool(c.get("history_suspect"))}">\n'
-            f'description: {(c.get("description") or "").strip()}\n'
+            f'description: {description}\n'
             f"<readme>\n{readme}\n</readme>\n</repo>")
     return (
         "You screen GitHub repositories for a weekly newsletter read by Korean software developers.\n"

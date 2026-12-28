@@ -18,6 +18,16 @@ from urllib.parse import urlsplit, urljoin
 
 import requests
 
+try:
+    from scripts.pii_guard import mask_text
+except ModuleNotFoundError:
+    from pii_guard import mask_text
+
+
+def _log(message: str) -> None:
+    """원문 발췌가 섞일 수 있는 로그는 개인정보·비밀값 형식을 가린다."""
+    print(mask_text(message))
+
 
 def github_get(url: str, *, params: dict | None = None, timeout: int = 20) -> requests.Response:
     """GET a GitHub REST API URL, authenticated when GITHUB_TOKEN/GH_TOKEN is set.
@@ -33,7 +43,7 @@ def github_get(url: str, *, params: dict | None = None, timeout: int = 20) -> re
                                 headers={**headers, "Authorization": f"Bearer {token}"})
         if response.status_code != 401:
             return response
-        print("[DAILY_POST] GitHub 토큰이 거절됨(401) — 토큰 없이 다시 요청")
+        _log("[DAILY_POST] GitHub 토큰이 거절됨(401) — 토큰 없이 다시 요청")
     return requests.get(url, params=params, timeout=timeout, headers=headers)
 
 
@@ -88,11 +98,12 @@ def _public_url(url: str) -> None:
         raise ValueError("Non-public source address")
 
 
-def _article(url: str) -> str:
+def public_page(url: str, timeout: int = 12) -> tuple[str, str]:
+    """(content type, decoded text) of a public page."""
     # Revalidate redirects, bound downloads and timeouts. Do not fetch embedded resources.
     for _ in range(4):
         _public_url(url)
-        with requests.get(url, timeout=12, allow_redirects=False, stream=True,
+        with requests.get(url, timeout=timeout, allow_redirects=False, stream=True,
                           headers={"User-Agent": "techblog-bot/1.0"}) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers["Location"])
@@ -110,13 +121,17 @@ def _article(url: str) -> str:
             # pages then read "·" as "Â·" and "’" as "â€™", so curly-quoted excerpts never
             # matched (2026-12-01 usb2shell.com).
             encoding = response.encoding if "charset=" in content_type else "utf-8"
-            text = data.decode(encoding or "utf-8", errors="replace")
-            if "text/html" in content_type:
-                parser = _ArticleText()
-                parser.feed(text)
-                text = "\n".join(parser.parts)
-            return text[:40_000]
+            return content_type, data.decode(encoding or "utf-8", errors="replace")
     raise ValueError("Too many source redirects")
+
+
+def _article(url: str) -> str:
+    content_type, text = public_page(url)
+    if "text/html" in content_type:
+        parser = _ArticleText()
+        parser.feed(text)
+        text = "\n".join(parser.parts)
+    return text[:40_000]
 
 
 RAW_README_NAMES = ("README.md", "readme.md", "Readme.md", "README.markdown", "README.rst", "README.txt", "README")
@@ -172,7 +187,7 @@ def enrich_sources(sources: list[dict], max_chars: int = 40_000) -> list[dict]:
                 except requests.RequestException as api_exc:
                     # The anonymous API allows 60 calls/hour per IP; raw files are not under
                     # that limit (2026-12-04: every README fetch hit 429 while the page loaded fine).
-                    print(f"[DAILY_POST] GitHub API로 README 못 받음({api_exc}) — raw 파일로 받기")
+                    _log(f"[DAILY_POST] GitHub API로 README 못 받음({api_exc}) — raw 파일로 받기")
                     try:
                         text, evidence_url = _raw_readme(repo[1])
                     except (requests.RequestException, ValueError, UnicodeError) as raw_exc:
@@ -186,7 +201,7 @@ def enrich_sources(sources: list[dict], max_chars: int = 40_000) -> list[dict]:
             source["evidence"] = [{"url": evidence_url, "kind": kind, "text": text[:max_chars]}]
         except (requests.RequestException, ValueError, KeyError, UnicodeError, OSError) as exc:
             source["evidence_error"] = str(exc)
-            print(f"[DAILY_POST] 원문 수집 실패({url}): {exc}")
+            _log(f"[DAILY_POST] 원문 수집 실패({url}): {exc}")
         enriched.append(source)
     return enriched
 
@@ -249,21 +264,21 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
     """
     problems = [] if problems is None else problems
     if not isinstance(audit, dict):
-        print("[DAILY_POST]   근거 감사 탈락(응답 형식 오류)")
+        _log("[DAILY_POST]   근거 감사 탈락(응답 형식 오류)")
         return False
     model_ok = audit.get("all_claims_supported") is True
     claims = audit.get("claims")
     if not model_ok:
-        print("[DAILY_POST]   근거 감사 탈락(감사 모델이 미지원 주장 있음으로 판정)")
+        _log("[DAILY_POST]   근거 감사 탈락(감사 모델이 미지원 주장 있음으로 판정)")
         for claim in claims if isinstance(claims, list) else []:
             if isinstance(claim, dict) and claim.get("supported") is not True:
-                print(f"[DAILY_POST]     미지원: {str(claim.get('claim', ''))[:80]}")
+                _log(f"[DAILY_POST]     미지원: {str(claim.get('claim', ''))[:80]}")
                 if claim.get("reason"):
-                    print(f"[DAILY_POST]     이유: {str(claim['reason'])[:160]}")
+                    _log(f"[DAILY_POST]     이유: {str(claim['reason'])[:160]}")
                 problems.append({"claim": str(claim.get("claim", "")), "reason": str(claim.get("reason", ""))})
     if not isinstance(claims, list) or not claims:
         if model_ok:
-            print("[DAILY_POST]   근거 감사 탈락(주장 목록 없음)")
+            _log("[DAILY_POST]   근거 감사 탈락(주장 목록 없음)")
         return False
     documents = {e["url"]: e["text"] for s in draft["sources"] for e in s.get("evidence", [])}
 
@@ -318,13 +333,13 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
         else:
             grounded = False
             snippet = str(claim.get("claim", ""))[:60] if isinstance(claim, dict) else ""
-            print(f"[DAILY_POST]   근거 감사 탈락({problem}): {snippet}")
+            _log(f"[DAILY_POST]   근거 감사 탈락({problem}): {snippet}")
             if problem == "미지원 판정" and isinstance(claim, dict) and claim.get("reason"):
-                print(f"[DAILY_POST]     이유: {str(claim['reason'])[:160]}")
+                _log(f"[DAILY_POST]     이유: {str(claim['reason'])[:160]}")
             if problem in {"원문에 없는 발췌", "수집하지 않은 URL"}:
                 # Without the cited URL and quote the cause can't be told from the log alone.
-                print(f"[DAILY_POST]     인용 URL: {claim.get('url')}")
-                print(f"[DAILY_POST]     발췌: {str(claim.get('quote', ''))[:160]!r}")
+                _log(f"[DAILY_POST]     인용 URL: {claim.get('url')}")
+                _log(f"[DAILY_POST]     발췌: {str(claim.get('quote', ''))[:160]!r}")
             if isinstance(claim, dict):
                 entry = {"claim": str(claim.get("claim", "")),
                          "reason": str(claim.get("reason") or problem)}
@@ -335,12 +350,12 @@ def validate_claim_audit(audit: dict, draft: dict, problems: list | None = None,
                 problems.append(entry)
     for required in required_claims or []:
         if not _claim_covered(required, passed):
-            print(f"[DAILY_POST]   근거 감사 탈락(재감사가 지적된 문장을 다루지 않음): {required[:60]}")
+            _log(f"[DAILY_POST]   근거 감사 탈락(재감사가 지적된 문장을 다루지 않음): {required[:60]}")
             problems.append({"claim": required, "reason": "재감사에서 근거를 다시 확인하지 못함"})
             grounded = False
     for item in number_sentences or []:
         if not numbers_checked(item, passed):
-            print(f"[DAILY_POST]   근거 감사 탈락(원문에 없는 숫자를 확인하지 않음 {item['numbers']}): "
+            _log(f"[DAILY_POST]   근거 감사 탈락(원문에 없는 숫자를 확인하지 않음 {item['numbers']}): "
                   f"{item['sentence'][:60]}")
             problems.append({"claim": item["sentence"],
                              "reason": f"원문에 없는 숫자({', '.join(item['numbers'])})의 근거를 감사가 확인하지 않음",

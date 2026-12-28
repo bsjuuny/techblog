@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -35,6 +36,11 @@ _EXCERPT_RE = re.compile(r"^excerpt:\s*(.*?)\s*$", re.MULTILINE)
 
 def _unquote(value: str) -> str:
     value = value.strip()
+    if value.startswith('"'):
+        try:
+            return json.loads(value)
+        except ValueError:
+            pass
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         return value[1:-1]
     return value

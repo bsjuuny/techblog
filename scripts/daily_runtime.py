@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -54,6 +55,16 @@ def child_stdio():
     return {"stdout": sys.stdout or subprocess.DEVNULL, "stderr": sys.stderr or subprocess.DEVNULL}
 
 
+def test_env():
+    # The test gate runs freshly pulled code and needs no keys or tokens.
+    env = {k: v for k, v in os.environ.items()
+           if not re.search(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", k, re.IGNORECASE)}
+    # Optional settings must not change what the tests see. Set them empty rather than removing
+    # them: the generator's load_dotenv() would fill a missing name back in.
+    env.update(TECHBLOG_GUARD_SYSTEM_RULES="", ENGINEERING_PUBLIC_REPOS="")
+    return env
+
+
 def launch(root, check_only=False):
     lock = Path(git(root, "rev-parse", "--absolute-git-dir")) / "daily-runtime.lock"
     # Exclusive creation covers sync, tests and the entire child lifetime. Never steal a lock.
@@ -63,7 +74,7 @@ def launch(root, check_only=False):
         manifest = synchronize(root)
         print("[DAILY_POST] runtime=" + json.dumps(manifest), flush=True)
         subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "scripts",
-                        "-p", "test_*.py"], cwd=root, check=True, **child_stdio())
+                        "-p", "test_*.py"], cwd=root, check=True, env=test_env(), **child_stdio())
         verify(root, manifest)
         if check_only:
             return 0

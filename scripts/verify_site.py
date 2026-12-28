@@ -99,6 +99,8 @@ for path in ROOT.rglob("*"):
             errors.append(f"unclosed front matter: {relative}")
 
         stack: list[str] = []
+        # raw 블록 안의 태그는 Liquid 가 해석하지 않는다.
+        text = re.sub(r"{%\s*raw\s*%}.*?{%\s*endraw\s*%}", "", text, flags=re.DOTALL)
         tokens = sorted(
             [(match.start(), "open", match.group(1)) for match in LIQUID_OPEN.finditer(text)]
             + [(match.start(), "close", match.group(1)) for match in LIQUID_CLOSE.finditer(text)]

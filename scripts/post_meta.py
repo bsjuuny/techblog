@@ -23,6 +23,8 @@ _H1_RE = re.compile(r"^#\s+(.*\S)\s*$")
 # GFM (kramdown input: GFM) needs a space after the hashes; "##제목" renders as plain text
 # (2026-12-10 til-filee). Single "#" is left alone so "#123" or "#태그" lines stay text.
 _TIGHT_HEADING_RE = re.compile(r"^(#{2,6})(?=[^#\s])")
+# 발행 글의 {% raw %} 같은 태그 줄은 산문이 아니다.
+_LIQUID_TAG_LINE_RE = re.compile(r"^\s*\{%.*%\}\s*$")
 _ATTR_RE = re.compile(r"^\{:.*\}\s*$")
 _SKIP_LINE_RE = re.compile(r"^\s*(>|#{1,6}\s|[-*_]{3,}\s*$|!\[|\||\{:)")
 _LIST_RE = re.compile(r"^\s*([-*+]|\d+\.)\s+")
@@ -47,7 +49,7 @@ def _iter_prose_lines(body: str):
         if _FENCE_RE.match(raw):
             in_fence = not in_fence
             continue
-        if in_fence:
+        if in_fence or _LIQUID_TAG_LINE_RE.match(raw):
             continue
         yield raw
 

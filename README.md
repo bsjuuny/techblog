@@ -32,6 +32,12 @@
 실행 SHA와 코드 해시는 글의 `generator-runtime` 주석과 watchdog 상태에 기록됩니다.
 사고 근거·운영 적용 확인 절차는 [실행 환경 검증 기록](scripts/RUNTIME_INCIDENT_20261018.md)을 참고하세요.
 
+발행 전 안전 검사(`scripts/content_guard.py`)는 사이트와 같은 kramdown(GFM)으로 렌더링해 확인하므로
+생성 PC에 Ruby와 `kramdown`, `kramdown-parser-gfm` gem이 있어야 합니다(`TECHBLOG_RUBY`로 실행 파일
+지정 가능, `liquid` gem 포함). 원시 HTML·이미지·수집하지 않은 링크·개인정보 형식이 있으면 발행하지 않고
+exit 1로 알립니다. 본문의 `{{`·`{%`는 `{% raw %}`로 감싸 글자 그대로 게시합니다. 개발기 소재는 `ENGINEERING_PUBLIC_REPOS`(쉼표 구분 폴더 이름)에 적은 공개
+저장소에서만 읽으며, 값이 없으면 읽지 않습니다.
+
 ## 검색·AI 인용 (GEO)
 
 생성형 검색 엔진이 글을 인용할 수 있도록 다음을 유지합니다.
